@@ -99,7 +99,7 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
     Sets, Params, Emp_Sets = genesysmod_dataload(switch;dispatch_week=dispatch_week);
     Sets, Params, Region_full, Params_full = aggregate_params(switch, Sets, Params, switch.switch_dispatch);
 
-    Maps = make_mapping(Sets,Params)
+    Maps = make_mapping(Sets,Params,switch)
     Vars = genesysmod_dec(model,Sets,Params,switch,Maps)
 
     #

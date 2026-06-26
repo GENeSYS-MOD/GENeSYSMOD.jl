@@ -117,11 +117,21 @@ function remove_dummy_regions!(regions, s_dispatch::TwoNodes)
 end
 
 """
-make_mapping(Sets,Params)
+make_mapping(Sets,Params,Switch)
 
 Creates a mapping of the allowed combinations of technology and fuel (and revers) and mode of operations.
+Also builds the per-(year,region) viability maps `YearRegion_Tech` / `YearRegion_Storage` and the
+corresponding `(region,year,tech)` / `(region,year,storage)` index sets used to declare the model
+variables and constraints sparsely. The viability filter requires the capacity/activity bounds to be
+finalized first, which is why `finalize_viability_params!` is applied here (idempotently re-applied
+later in `genesysmod_bounds`).
 """
-function make_mapping(Sets,Params)
+function make_mapping(Sets,Params,Switch)
+    # Finalize the capacity/activity parameters the viability filter depends on. These same
+    # mutations are (idempotently) re-applied in genesysmod_bounds, so the resulting model is
+    # unchanged; we only need the final values early to compute YearRegion_Tech correctly.
+    finalize_viability_params!(Params, Sets, Switch)
+
     # Single pass over activity ratio data to discover nonzero (tech,fuel) and (tech,mode) pairs
     nonzero_out_tf = Set{Tuple{String,String}}()
     nonzero_in_tf  = Set{Tuple{String,String}}()
@@ -161,8 +171,144 @@ function make_mapping(Sets,Params)
     Set_Tech_Fuel    = Set_Tech_FuelIn ∪ Set_Tech_FuelOut
     Set_Fuel_Regions = Set{Tuple{String,String,String}}(nonzero_trade)
 
+    # ---- Per-(year,region) technology viability filter ---------------------------------------
+    # A (year,region,technology) triple is "viable" (gets variables/constraints) if it either has
+    # residual capacity, or has a model-period activity budget AND can (or could earlier, within its
+    # operational life) be built. Mirrors the GAMS-aligned filter used to avoid declaring the ~80% of
+    # dead columns that the solver presolve would otherwise strip.
+    canbuild = Dict{Tuple{Int,String,String},Bool}()
+    startyear_subsets = vcat(Params.Tags.TagTechnologyToSubsets["Transformation"],
+                             Params.Tags.TagTechnologyToSubsets["PowerSupply"],
+                             Params.Tags.TagTechnologyToSubsets["SectorCoupling"],
+                             Params.Tags.TagTechnologyToSubsets["StorageDummies"],
+                             Params.Tags.TagTechnologyToSubsets["Transport"],
+                             Params.Tags.TagTechnologyToSubsets["CHP"])
+    startyear_buildable = vcat(Params.Tags.TagTechnologyToSubsets["Biomass"], ["D_Gas_Methane", "X_SMR"])
+    for r ∈ Sets.Region_full, y ∈ Sets.Year, t ∈ Sets.Technology
+        has_annualmaxnew = Params.AnnualMaxNewCapacity[r,t,y] > 0
+        if y == Switch.StartYear && t ∈ startyear_subsets
+            canbuild[(y,t,r)] = t ∈ startyear_buildable
+        else
+            canbuild[(y,t,r)] = (Params.TotalAnnualMaxCapacity[r,t,y] > Params.ResidualCapacity[r,t,y]) && has_annualmaxnew
+        end
+    end
+
+    YearRegion_Tech = Dict{Tuple{Int,String},Vector{String}}()
+    for r ∈ Sets.Region_full, y ∈ Sets.Year
+        tech_list = String[]
+        for t ∈ Sets.Technology
+            has_residual = Params.ResidualCapacity[r,t,y] > 0
+            has_activity_total = Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0
+            couldbuild = any(canbuild[(yy,t,r)] for yy ∈ Sets.Year
+                             if (y - yy <= Params.OperationalLife[t]) && (y - yy > 0))
+            if has_residual || (has_activity_total && (canbuild[(y,t,r)] || couldbuild))
+                push!(tech_list, t)
+            end
+        end
+        YearRegion_Tech[(y,r)] = tech_list
+    end
+    Set_Tech_Regions_Year = Set{Tuple{String,Int,String}}([(r,y,t)
+        for r ∈ Sets.Region_full for y ∈ Sets.Year for t ∈ YearRegion_Tech[(y,r)]])
+
+    # ---- Per-(year,region) storage viability filter ------------------------------------------
+    storage_dummies = intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["StorageDummies"])
+    Map_Storage_Tech = Dict(s => [t for t ∈ storage_dummies if any(
+            Params.TechnologyToStorage[t,s,m,y] > 0 || Params.TechnologyFromStorage[t,s,m,y] > 0
+            for m ∈ Sets.Mode_of_operation, y ∈ Sets.Year)] for s ∈ Sets.Storage)
+    YearRegion_Storage = Dict{Tuple{Int,String},Vector{String}}()
+    for r ∈ Sets.Region_full, y ∈ Sets.Year
+        storage_list = String[]
+        for s ∈ Sets.Storage
+            has_residual = Params.ResidualStorageCapacity[r,s,y] > 0
+            has_maxcap = sum(Params.TotalAnnualMaxCapacity[r,t,y]
+                for t ∈ intersect(YearRegion_Tech[(y,r)], Map_Storage_Tech[s])
+                for m ∈ Map_Tech_MO[t] if Params.TechnologyToStorage[t,s,m,y] != 0; init=0.0) > 0
+            if has_residual || has_maxcap
+                push!(storage_list, s)
+            end
+        end
+        YearRegion_Storage[(y,r)] = storage_list
+    end
+    Set_Storage_Regions_Year = Set{Tuple{String,Int,String}}([(r,y,s)
+        for r ∈ Sets.Region_full for y ∈ Sets.Year for s ∈ YearRegion_Storage[(y,r)]])
+
     return Maps(Map_Tech_Fuel, Map_Tech_MO, Map_Fuel_Tech, Set_Tech_MO,
-                Set_Tech_FuelIn, Set_Tech_FuelOut, Set_Tech_Fuel, Set_Fuel_Regions)
+                Set_Tech_FuelIn, Set_Tech_FuelOut, Set_Tech_Fuel, Set_Fuel_Regions,
+                YearRegion_Tech, YearRegion_Storage, Set_Tech_Regions_Year, Set_Storage_Regions_Year)
+end
+
+"""
+    finalize_viability_params!(Params, Sets, Switch)
+
+Apply the capacity/activity parameter defaults that the `YearRegion_Tech` viability filter depends on.
+These mutations are a subset of those performed in `genesysmod_bounds`; every one is idempotent, so the
+later (full) application in `genesysmod_bounds` leaves the model unchanged. Only the parameters read by
+the filter are touched here (`TotalAnnualMaxCapacity`, `TotalTechnologyModelPeriodActivityUpperLimit`,
+`OperationalLife`); other defaults remain in `genesysmod_bounds`.
+"""
+function finalize_viability_params!(Params, Sets, Switch)
+    # FossilFuelGeneration (except R_Nuclear) loses its (default) model-period activity budget.
+    for r ∈ Sets.Region_full
+        for t ∈ setdiff(Params.Tags.TagTechnologyToSubsets["FossilFuelGeneration"], ["R_Nuclear"])
+            if Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] == 999999
+                Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] = 0
+            end
+        end
+    end
+
+    # Non-supply / fuel-supply technologies get an effectively unbounded annual max capacity.
+    nonsupply = vcat(Params.Tags.TagTechnologyToSubsets["Transformation"], Params.Tags.TagTechnologyToSubsets["FossilPower"],
+        Params.Tags.TagTechnologyToSubsets["FossilFuelGeneration"], Params.Tags.TagTechnologyToSubsets["CHP"],
+        Params.Tags.TagTechnologyToSubsets["Transport"], Params.Tags.TagTechnologyToSubsets["ImportTechnology"],
+        Params.Tags.TagTechnologyToSubsets["Biomass"], "P_Biomass")
+    for r ∈ Sets.Region_full
+        for t ∈ Sets.Technology
+            if t ∈ nonsupply
+                for y ∈ Sets.Year
+                    if Params.TotalAnnualMaxCapacity[r,t,y] == 0
+                        Params.TotalAnnualMaxCapacity[r,t,y] = 999999
+                    end
+                end
+            end
+        end
+    end
+
+    # Import technologies: unit operational life and unbounded model-period activity.
+    for r ∈ Sets.Region_full
+        for t ∈ Params.Tags.TagTechnologyToSubsets["ImportTechnology"]
+            Params.OperationalLife[t] = 1
+            Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] = 999999
+        end
+    end
+
+    # Ensure max capacity is at least the residual capacity (when within bounds).
+    for r ∈ Sets.Region_full for t ∈ Sets.Technology for y ∈ Sets.Year
+        m = max(Params.TotalAnnualMaxCapacity[r,t,y], Params.ResidualCapacity[r,t,y])
+        if (m > 0) && (m < 999999)
+            Params.TotalAnnualMaxCapacity[r,t,y] = m
+        end
+    end end end
+
+    # CCS technologies: availability only in allowed years/regions, otherwise max capacity zeroed.
+    if Switch.switch_ccs == 1
+        for r ∈ Sets.Region_full for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
+            Params.TotalAnnualMaxCapacity[r,t,:] .= 99999
+        end end
+        for y ∈ Sets.Year for r ∈ Sets.Region_full
+            if !((y > 2020) && (Params.RegionalCCSLimit[r] > 0))
+                for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
+                    Params.TotalAnnualMaxCapacity[r,t,y] = 0
+                end
+            end
+        end end
+        Params.TotalAnnualMaxCapacity[Sets.Region_full,"A_Air",:] .= 99999
+    else
+        for y ∈ Sets.Year for r ∈ Sets.Region_full for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
+            Params.TotalAnnualMaxCapacity[r,t,y] = 0
+        end end end
+    end
+
+    return nothing
 end
 
 function read_sets(in_data, Switch, s_infeas, s_dispatch; dispatch_week=nothing)

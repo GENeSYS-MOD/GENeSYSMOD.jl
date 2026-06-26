@@ -895,4 +895,8 @@ struct Maps <: InputClass
     Set_Tech_FuelOut ::Set{Tuple{String, String}}
     Set_Tech_Fuel ::Set{Tuple{String, String}}
     Set_Fuel_Regions ::Set{Tuple{String, String, String}}
+    YearRegion_Tech ::Dict{Tuple{Int, String}, Vector{String}}
+    YearRegion_Storage ::Dict{Tuple{Int, String}, Vector{String}}
+    Set_Tech_Regions_Year ::Set{Tuple{String, Int, String}}
+    Set_Storage_Regions_Year ::Set{Tuple{String, Int, String}}
 end
