@@ -176,6 +176,13 @@ function make_mapping(Sets,Params,Switch)
     # residual capacity, or has a model-period activity budget AND can (or could earlier, within its
     # operational life) be built. Mirrors the GAMS-aligned filter used to avoid declaring the ~80% of
     # dead columns that the solver presolve would otherwise strip.
+    #
+    # The filter is applied only in the investment build (NoDispatch). In dispatch builds the
+    # capacities are fixed from a previous investment run (fix_investments!), so a tech excluded by
+    # the Params-based viability test could still carry a fixed positive capacity; keeping the maps
+    # dense there avoids forcing its activity to zero (which would make the dispatch model
+    # infeasible). Dispatch models are small (single window, 1-2 nodes), so this costs no memory.
+    apply_filter = Switch.switch_dispatch isa NoDispatch
     canbuild = Dict{Tuple{Int,String,String},Bool}()
     startyear_subsets = vcat(Params.Tags.TagTechnologyToSubsets["Transformation"],
                              Params.Tags.TagTechnologyToSubsets["PowerSupply"],
@@ -201,7 +208,7 @@ function make_mapping(Sets,Params,Switch)
             has_activity_total = Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0
             couldbuild = any(canbuild[(yy,t,r)] for yy ∈ Sets.Year
                              if (y - yy <= Params.OperationalLife[t]) && (y - yy > 0))
-            if has_residual || (has_activity_total && (canbuild[(y,t,r)] || couldbuild))
+            if !apply_filter || has_residual || (has_activity_total && (canbuild[(y,t,r)] || couldbuild))
                 push!(tech_list, t)
             end
         end
@@ -223,7 +230,7 @@ function make_mapping(Sets,Params,Switch)
             has_maxcap = sum(Params.TotalAnnualMaxCapacity[r,t,y]
                 for t ∈ intersect(YearRegion_Tech[(y,r)], Map_Storage_Tech[s])
                 for m ∈ Map_Tech_MO[t] if Params.TechnologyToStorage[t,s,m,y] != 0; init=0.0) > 0
-            if has_residual || has_maxcap
+            if !apply_filter || has_residual || has_maxcap
                 push!(storage_list, s)
             end
         end
