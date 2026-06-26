@@ -46,14 +46,18 @@ function genesysmod_variable_parameter(model, Sets, Params, Vars, Maps)
     tatabm = JuMP.value.(Vars.TotalAnnualTechnologyActivityByMode)
     tdc    = JuMP.value.(Vars.TotalDiscountedCost)
 
+    # RateOfActivity is declared sparsely over (r,y,t) ∈ Set_Tech_Regions_Year; activity is
+    # zero for any other combination, so return 0.0 there instead of indexing the sparse array.
+    roaval(y,l,t,m,r) = (r,y,t) ∈ Maps.Set_Tech_Regions_Year ? roa[y,l,t,m,r] : 0.0
+
     for y ∈ Sets.Year for r ∈ Sets.Region_full
         for l ∈ Sets.Timeslice
             for t ∈ Sets.Technology
-                RateOfTotalActivity[y,l,t,r] = sum(roa[y,l,t,m,r] for m ∈ Maps.Tech_MO[t]; init=0.0)
+                RateOfTotalActivity[y,l,t,r] = sum(roaval(y,l,t,m,r) for m ∈ Maps.Tech_MO[t]; init=0.0)
             end
             for f ∈ Sets.Fuel
                 for (t,m) ∈ LoopSetOutput[(r,f,y)]
-                    prod = roa[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y]
+                    prod = roaval(y,l,t,m,r)*Params.OutputActivityRatio[r,t,f,m,y]
                     if prod != 0
                         RateOfProductionByTechnologyByMode[(y,l,t,m,f,r)] = prod
                     end
@@ -62,7 +66,7 @@ function genesysmod_variable_parameter(model, Sets, Params, Vars, Maps)
                     CurtailedEnergy[y,f,r,l] += curt[r,l,t,y] * Params.OutputActivityRatio[r,t,f,m,y] * Params.YearSplit[l,y] * Params.CapacityToActivityUnit[t]
                 end
                 for (t,m) ∈ LoopSetInput[(r,f,y)]
-                    use_rate = roa[y,l,t,m,r]*Params.InputActivityRatio[r,t,f,m,y]*Params.TimeDepEfficiency[r,t,l,y]
+                    use_rate = roaval(y,l,t,m,r)*Params.InputActivityRatio[r,t,f,m,y]*Params.TimeDepEfficiency[r,t,l,y]
                     if use_rate != 0
                         RateOfUseByTechnologyByMode[(y,l,t,m,f,r)] = use_rate
                     end

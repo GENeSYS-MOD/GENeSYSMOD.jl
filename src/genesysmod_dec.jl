@@ -41,7 +41,7 @@ function genesysmod_dec(model,Sets, Params,Switch, Maps)
 
     ############### Activity Variables #############
 
-    RateOfActivity = @variable(model, RateOfActivity[y=𝓨, l=𝓛, t=𝓣, m=𝓜, r=𝓡; (t,m) ∈ Maps.Set_Tech_MO] >= 0)
+    RateOfActivity = @variable(model, RateOfActivity[y=𝓨, l=𝓛, t=𝓣, m=𝓜, r=𝓡; (t,m) ∈ Maps.Set_Tech_MO && (r,y,t) ∈ Maps.Set_Tech_Regions_Year] >= 0)
     TotalAnnualTechnologyActivityByMode = @variable(model, TotalAnnualTechnologyActivityByMode[y=𝓨, t=𝓣, m=𝓜, r=𝓡; (t,m) ∈ Maps.Set_Tech_MO] >= 0)
     ProductionByTechnologyAnnual = @variable(model, ProductionByTechnologyAnnual[y=𝓨, t=𝓣, f=𝓕, r=𝓡; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
     UseByTechnologyAnnual = @variable(model, UseByTechnologyAnnual[y=𝓨, t=𝓣, f=𝓕, r=𝓡; (t,f) ∈ Maps.Set_Tech_FuelIn] >= 0)
