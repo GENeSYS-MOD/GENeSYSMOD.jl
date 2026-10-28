@@ -7,15 +7,13 @@ module ScenarioDataMan0euvre
     # per-pathway blocks and the NECP capacity plans belong here, not in the European
     # scenario data. It applies to the four Man0EUvRE emission pathways only.
     #
-    # Reproducibility: this file on its own does not reproduce the published
-    # Man0EUvRE runs. Those runs also carried two edits to the core equations that
-    # were deliberately not upstreamed, because they hardcoded region names:
-    #   - TrC6_SymmetricalTransmissionExpansion skipped the PT-ES pair from 2040 on
-    #   - S7a_Add_E2PRatio_up skipped PT / S_Battery_Li-Ion
-    # Here the PT-ES convergence is instead expressed as data (commissioned capacity,
-    # see below), which keeps PTES_TradeConvergence compatible with the TrC6 band;
-    # S9_PT_LiIon_MaxDuration is held at StorageE2PRatio * the deviation factor
-    # (6h with the shipped data) rather than the intended 8h.
+    # Reproducibility: this branch follows the as-run state of the final Man0EUvRE
+    # runs (GENeSYS_MOD.gms tag man0euvre-final-asrun). With project_scenario="man0euvre"
+    # the core equations also apply the two as-run exceptions:
+    #   - TrC6_SymmetricalTransmissionExpansion skips the PT-ES pair from 2040 on
+    #   - S7a_Add_E2PRatio_up skips PT / S_Battery_Li-Ion
+    # The DE emission path and DE CCS restriction of the upstream branch are not part
+    # of the as-run state and are left out.
     #
     using JuMP
     export genesysmod_scenariodata
@@ -124,35 +122,6 @@ module ScenarioDataMan0euvre
                 y >= 2040 || continue
                 @constraint(model, Vars.TotalTradeCapacity[y,"Power","PT","ES"] == Vars.TotalTradeCapacity[y,"Power","ES","PT"],
                 base_name="PTES_TradeConvergence|Power|$(y)|PT|ES")
-            end
-
-            # the ES->PT direction is 0.7 GW larger after the 2025 commissioning; LNEG feedback is that grid
-            # reinforcement brings PT->ES to parity by 2040, so the difference is commissioned exogenously.
-            # Totals are recursive (TrC2b), which makes PTES_TradeConvergence feasible under the TrC6 band.
-            if 2040 ∈ 𝓨
-                Params.CommissionedTradeCapacity["PT","ES","Power",2040] += 0.7
-            end
-        end
-
-        # Germany: Klimaschutzgesetz par. 3 as regional annual limit incl. exogenous emissions
-        # (2025: UBA emission data; 2035 interpolated)
-        if "DE" ∈ 𝓡 && "CO2" ∈ Sets.Emission
-            DE_CO2_limit = Dict(2025 => 649.0, 2030 => 438.0, 2035 => 294.0, 2040 => 150.0)
-            for y ∈ 𝓨
-                if haskey(DE_CO2_limit, y)
-                    Params.RegionalAnnualEmissionLimit["DE","CO2",y] = DE_CO2_limit[y]
-                elseif y >= 2045
-                    Params.RegionalAnnualEmissionLimit["DE","CO2",y] = 0
-                end
-            end
-        end
-
-        # Germany: CCS only in high-temperature industry and BECCS
-        if "DE" ∈ 𝓡
-            beccs = get(Params.Tags.TagTechnologyToSubsets, "BECCS", String[])
-            for t ∈ intersect(𝓣, get(Params.Tags.TagTechnologyToSubsets, "CCS", String[]))
-                (t ∈ beccs || t == "HHI_BF_BOF_CCS" || t == "HHI_DRI_EAF_CCS") && continue
-                Params.AvailabilityFactor["DE",t,:] .= 0
             end
         end
 

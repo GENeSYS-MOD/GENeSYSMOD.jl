@@ -361,7 +361,7 @@ function genesysmod_bounds(model,Sets,Params, Vars,Settings,Switch,Maps)
     end end end
 
     for r ∈ Sets.Region_full for s in Sets.Storage for y ∈ Sets.Year
-        Params.CapitalCostStorage[r,s,y] = max(round(Params.CapitalCostStorage[r,s,y]/365*8760/Switch.elmod_nthhour/(24/Switch.elmod_hourstep),sigdigits=4),0.01)
+        Params.CapitalCostStorage[r,s,y] = max(round(Params.CapitalCostStorage[r,s,y]/365*8760/Switch.elmod_nthhour/(24/Switch.elmod_hourstep),digits=4),0.01)
     end end end
 
 end

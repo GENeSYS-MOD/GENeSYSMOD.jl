@@ -11,7 +11,15 @@ Mirrors GENeSYS_MOD.gms PR #42.
   live in the Europe scenario data.
 - **Peaking:** `PeakingSlack` is a parameter per region and year (initialised from
   `set_peaking_slack`), plus a region-specific `PeakingSlackAdd` that scenario data can
-  set. PC3, PC3b and PC4 now bind from `set_peaking_startyear` itself (`>=`, was `>`).
+  set. PC3, PC3b and PC4 bind after `set_peaking_startyear` (`>`), as in the Man0EUvRE
+  as-run GAMS code; the slack additions apply from `set_peaking_startyear` itself.
+- **Man0EUvRE as-run state** (GENeSYS_MOD.gms tag `man0euvre-final-asrun`): with
+  `project_scenario = "man0euvre"`, TrC6 skips the PT-ES pair from 2040 and S7a skips
+  PT / `S_Battery_Li-Ion` (bounded by the overlay's 4 h / 8 h rows instead). The overlay
+  no longer adds 0.7 GW PT-ES commissioned capacity in 2040, nor the DE emission path
+  and DE CCS restriction, which were not part of the runs.
+- **Storage investment cost** is rounded to 4 decimals (`digits=4`, was `sigdigits=4`),
+  as in GAMS.
 - **District heating:** the DH limits and sector split moved from the Europe scenario
   data into the core equations as DH1a / DH1b / DH2. They now apply to every region and
   pathway whose data sets `DistrictHeatDemand` / `DistrictHeatSplit`, and to dispatch
