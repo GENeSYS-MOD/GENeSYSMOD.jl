@@ -770,9 +770,22 @@ function update_trade_params!(Params, Sets)
         end end
     end
 
+    # Only fill missing (zero) Power growth rates, as GAMS does: first with the start-year
+    # value (genesysmod_dataload.gms), then with the previous year (genesysmod_interpolation.gms).
+    # Year-specific values from the data (e.g. PT-ES 2040 in Man0EUvRE) are kept.
     for y ∈ Sets.Year[2:end]
         for r ∈ Sets.Region_full for rr ∈ Sets.Region_full
-            Params.GrowthRateTradeCapacity[r,rr,"Power",y] = Params.GrowthRateTradeCapacity[r,rr,"Power",Sets.Year[1]]
+            if Params.GrowthRateTradeCapacity[r,rr,"Power",y] == 0
+                Params.GrowthRateTradeCapacity[r,rr,"Power",y] = Params.GrowthRateTradeCapacity[r,rr,"Power",Sets.Year[1]]
+            end
+        end end
+    end
+    for (i,y) ∈ enumerate(Sets.Year)
+        i > 1 || continue
+        for r ∈ Sets.Region_full for rr ∈ Sets.Region_full
+            if Params.GrowthRateTradeCapacity[r,rr,"Power",y] == 0
+                Params.GrowthRateTradeCapacity[r,rr,"Power",y] = Params.GrowthRateTradeCapacity[r,rr,"Power",Sets.Year[i-1]]
+            end
         end end
     end
 end
