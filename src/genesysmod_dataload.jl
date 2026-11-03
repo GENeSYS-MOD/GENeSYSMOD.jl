@@ -354,24 +354,24 @@ function read_params(in_data, Sets, Switch, Tags)
     𝓜𝓽 = Sets.ModalType
     𝓢𝓮 = Sets.Sector
 
-    AvailabilityFactor = create_daa(in_data, "Par_AvailabilityFactor", 𝓡, 𝓣, 𝓨; inherit_base_world=true, base_region=dbr)
-    InputActivityRatio = create_daa(in_data, "Par_InputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨; inherit_base_world=true, base_region=dbr)
-    OutputActivityRatio = create_daa(in_data, "Par_OutputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨; inherit_base_world=true, base_region=dbr)
+    AvailabilityFactor = create_daa(in_data, "Par_AvailabilityFactor", 𝓡, 𝓣, 𝓨; inherit_base_world=false, base_region=dbr)
+    InputActivityRatio = create_daa(in_data, "Par_InputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨; inherit_base_world=false, base_region=dbr)
+    OutputActivityRatio = create_daa(in_data, "Par_OutputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨; inherit_base_world=false, base_region=dbr)
 
-    CapitalCost = create_daa(in_data, "Par_CapitalCost", 𝓡, 𝓣, 𝓨; inherit_base_world=true, base_region=dbr)
-    FixedCost = create_daa(in_data, "Par_FixedCost", 𝓡, 𝓣, 𝓨; inherit_base_world=true, base_region=dbr)
-    VariableCost = create_daa(in_data, "Par_VariableCost", 𝓡, 𝓣, 𝓜, 𝓨; inherit_base_world=true, base_region=dbr)
+    CapitalCost = create_daa(in_data, "Par_CapitalCost", 𝓡, 𝓣, 𝓨; inherit_base_world=false, base_region=dbr)
+    FixedCost = create_daa(in_data, "Par_FixedCost", 𝓡, 𝓣, 𝓨; inherit_base_world=false, base_region=dbr)
+    VariableCost = create_daa(in_data, "Par_VariableCost", 𝓡, 𝓣, 𝓜, 𝓨; inherit_base_world=false, base_region=dbr)
 
-    EmissionActivityRatio = create_daa(in_data, "Par_EmissionActivityRatio", 𝓡, 𝓣, 𝓜, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
-    EmissionsPenalty = create_daa(in_data, "Par_EmissionsPenalty", 𝓡, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
-    EmissionsPenaltyTagTechnology = create_daa(in_data, "Par_EmissionPenaltyTagTech", 𝓡, 𝓣, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
+    EmissionActivityRatio = create_daa(in_data, "Par_EmissionActivityRatio", 𝓡, 𝓣, 𝓜, 𝓔, 𝓨; inherit_base_world=false, base_region=dbr)
+    EmissionsPenalty = create_daa(in_data, "Par_EmissionsPenalty", 𝓡, 𝓔, 𝓨; inherit_base_world=false, base_region=dbr)
+    EmissionsPenaltyTagTechnology = create_daa(in_data, "Par_EmissionPenaltyTagTech", 𝓡, 𝓣, 𝓔, 𝓨; inherit_base_world=false, base_region=dbr)
 
-    ReserveMargin = create_daa(in_data,"Par_ReserveMargin", 𝓡, 𝓨; inherit_base_world=true, base_region=dbr)
-    ReserveMarginTagFuel = create_daa(in_data, "Par_ReserveMarginTagFuel", 𝓡, 𝓕, 𝓨; inherit_base_world=true, base_region=dbr)
-    ReserveMarginTagTechnology = create_daa(in_data, "Par_ReserveMarginTagTechnology", 𝓡, 𝓣, 𝓨;inherit_base_world=true, base_region=dbr)
+    ReserveMargin = create_daa(in_data,"Par_ReserveMargin", 𝓡, 𝓨; inherit_base_world=false, base_region=dbr)
+    ReserveMarginTagFuel = create_daa(in_data, "Par_ReserveMarginTagFuel", 𝓡, 𝓕, 𝓨; inherit_base_world=false, base_region=dbr)
+    ReserveMarginTagTechnology = create_daa(in_data, "Par_ReserveMarginTagTechnology", 𝓡, 𝓣, 𝓨;inherit_base_world=false, base_region=dbr)
 
 
-    CapitalCostStorage = create_daa_init(in_data, "Par_CapitalCostStorage", 0.01, 𝓡, 𝓢, 𝓨;inherit_base_world=true, base_region=dbr)
+    CapitalCostStorage = create_daa_init(in_data, "Par_CapitalCostStorage", 0.01, 𝓡, 𝓢, 𝓨;inherit_base_world=false, base_region=dbr)
     MinStorageCharge = create_daa(in_data, "Par_MinStorageCharge", 𝓡, 𝓢, 𝓨; copy_world=true, base_region=dbr)
 
     #CapacityFactor = create_daa(in_data, "Par_CapacityFactor",dbr, 𝓡, 𝓣, 𝓛, 𝓨)
@@ -386,7 +386,7 @@ function read_params(in_data, Sets, Switch, Tags)
     AnnualExogenousEmission = create_daa(in_data,"Par_AnnualExogenousEmission", 𝓡, 𝓔, 𝓨)
     AnnualSectoralEmissionLimit = create_daa(in_data, "Par_AnnualSectoralEmissionLimit", 𝓔, 𝓢𝓮, 𝓨)
     EmissionContentPerFuel = create_daa(in_data, "Par_EmissionContentPerFuel", 𝓕, 𝓔)
-    RegionalAnnualEmissionLimit = create_daa(in_data,"Par_RegionalAnnualEmissionLimit", 𝓡, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
+    RegionalAnnualEmissionLimit = create_daa(in_data,"Par_RegionalAnnualEmissionLimit", 𝓡, 𝓔, 𝓨; inherit_base_world=false, base_region=dbr)
 
     GrowthRateTradeCapacity = create_daa(in_data, "Par_GrowthRateTradeCapacity", 𝓡, 𝓡, 𝓕, 𝓨)
     TradeCapacity = create_daa(in_data,"Par_TradeCapacity", 𝓡, 𝓡, 𝓕, 𝓨)
