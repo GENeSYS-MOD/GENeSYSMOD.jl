@@ -3,8 +3,9 @@ Power sector dispatch (`PowerSectorDispatch`), a port of `genesysmod_dispatch.gm
 dispatch of the power sector for all regions with the capacities of an investment run.
 
 Unlike the other dispatch types it does not reuse the investment model; it builds its own small
-LP from the investment results (capacities, trade capacities, storage levels, power use by
-sector, resource costs) and the hourly time series.
+LP from the investment results (capacities, trade capacities, storage capacities and levels,
+power use by sector, resource costs) and the hourly time series. The equation names are those
+of the GAMS model.
 """
 
 # Technologies, time series and technical parameters as in genesysmod_dispatch.gms.
@@ -71,13 +72,13 @@ const PSD_RAMPING_FACTOR = Dict(
 # minimum output, as share of the available capacity
 const PSD_MIN_ACTIVITY = Dict("P_Hydro_Reservoir" => 0.15)
 
-# storage => technology giving its power capacity and efficiency, energy-to-power ratio
-# (applied as in GAMS: energy = power * hours * 8760) and losses per hour
+# storage => technology giving its efficiency (output ratio of mode 2, as in GAMS) and losses per
+# hour; the power and energy capacities are taken from the investment run
 const PSD_STORAGES = [
-    "S_PHS" => (technology="D_PHS", hours=8, losses=0.0),
-    "S_Battery_Li-Ion" => (technology="D_Battery_Li-Ion", hours=1, losses=0.00417),
-    "S_Battery_Redox" => (technology="D_Battery_Redox", hours=4, losses=0.0),
-    "S_CAES" => (technology="D_CAES", hours=10, losses=0.0)]
+    "S_PHS" => (technology="D_PHS", losses=0.0),
+    "S_Battery_Li-Ion" => (technology="D_Battery_Li-Ion", losses=0.00417),
+    "S_Battery_Redox" => (technology="D_Battery_Redox", losses=0.0),
+    "S_CAES" => (technology="D_CAES", losses=0.0)]
 
 const PSD_INFEASIBILITY_PENALTY = 9999
 
@@ -147,13 +148,15 @@ function _read_investment_result_txt(run, name)
 end
 
 """
-Build the power sector dispatch model. A previous investment run is necessary to read in the
-investment decisions and the resource costs.
+Collect the data of the power sector dispatch: sets, input parameters, investment results and
+hourly series, turned into the parameters of genesysmod_dispatch.gms.
 """
-function genesysmod_build_model_power_dispatch(s_dispatch::PowerSectorDispatch; year,
-        model_region, data_base_region, data_file, hourly_data_file, emissionPathway,
-        emissionScenario, inputdir, resultdir, switch_raw_results, extr_str_results,
-        dispatch_week=nothing)
+function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_region,
+        data_base_region, data_file, hourly_data_file, emissionPathway, emissionScenario,
+        inputdir, resultdir, switch_raw_results, extr_str_results, dispatch_week=nothing)
+
+    s_dispatch.priceQuantityCurves ∈ ("none", "h2", "transmission") ||
+        error("priceQuantityCurves must be \"none\", \"h2\" or \"transmission\", not \"$(s_dispatch.priceQuantityCurves)\".")
 
     run = (resultdir=Ref(resultdir), model_region=model_region, emissionPathway=emissionPathway,
         emissionScenario=emissionScenario, extr_str_results=extr_str_results,
@@ -175,9 +178,17 @@ function genesysmod_build_model_power_dispatch(s_dispatch::PowerSectorDispatch; 
     𝓢𝓮 = Sets.Sector
     𝓓 = intersect(PSD_DISPATCHABLE_GENERATORS, Sets.Technology)
     𝓥 = [v for (v, _) ∈ PSD_VARIABLE_GENERATORS if v ∈ Sets.Technology]
-    𝓢 = [s for (s, p) ∈ PSD_STORAGES if p.technology ∈ Sets.Technology]
+    𝓢 = [s for (s, _) ∈ PSD_STORAGES if s ∈ Sets.Storage]
     storage = Dict(PSD_STORAGES)
-    𝓣 = vcat(𝓓, 𝓥, [storage[s].technology for s ∈ 𝓢])
+    if s_dispatch.priceQuantityCurves == "transmission" && s_dispatch.priceQuantity_region ∉ 𝓡
+        error("priceQuantity_region $(s_dispatch.priceQuantity_region) is not a region of the model.")
+    end
+
+    # technologies discharging the storages: their capacity is the power capacity of the storage
+    TechnologyFromStorage = create_daa(in_data, "Par_TechnologyFromStorage", Sets.Technology, 𝓢, 𝓜, [y])
+    discharging = Dict(s => [t for t ∈ Sets.Technology if any(TechnologyFromStorage[t,s,m,y] > 0 for m ∈ 𝓜)] for s ∈ 𝓢)
+    𝓣 = unique(vcat(𝓓, 𝓥, [storage[s].technology for s ∈ 𝓢 if storage[s].technology ∈ Sets.Technology],
+        [t for s ∈ 𝓢 for t ∈ discharging[s]]))
 
     #
     # ####### Input data and investment results #############
@@ -197,7 +208,7 @@ function genesysmod_build_model_power_dispatch(s_dispatch::PowerSectorDispatch; 
         db_table="ResourceCosts", txt=false), "", 𝓡, 𝓕, [y])
     TotalCapacityAnnual = create_daa(read_investment_result(run, "TotalCapacityAnnual"), "", [y], 𝓣, 𝓡)
     TotalTradeCapacity = create_daa(read_investment_result(run, "TotalTradeCapacity"), "", [y], ["Power"], 𝓡, 𝓡)
-    StorageLevelYearStart = create_daa(read_investment_result(run, "StorageLevelYearStart"), "", 𝓢, [y], 𝓡)
+    TotalStorageCapacityAnnual = create_daa(read_investment_result(run, "TotalStorageCapacityAnnual"), "", 𝓢, [y], 𝓡)
     UseByTechnologyAnnual = create_daa(read_investment_result(run, "UseByTechnologyAnnual"), "", [y], Sets.Technology, ["Power"], 𝓡)
     # exogenous power demand (PJ) as used in the investment run
     power_demand = Dict(r => 0.0 for r ∈ 𝓡)
@@ -218,11 +229,10 @@ function genesysmod_build_model_power_dispatch(s_dispatch::PowerSectorDispatch; 
     end
     hour_series(series, r) = haskey(CountryData, series) && r ∈ names(CountryData[series]) ?
         Float64.(CountryData[series][!, r]) : zeros(8760)
-    𝓗_year = 1:8760
-    𝓗 = isnothing(dispatch_week) ? 𝓗_year : ((dispatch_week-1)*168+1):(dispatch_week*168)
+    𝓗 = isnothing(dispatch_week) ? (1:8760) : ((dispatch_week-1)*168+1):(dispatch_week*168)
 
     #
-    # ####### Dispatch parameters #############
+    # ####### Generators #############
     #
 
     has_fuel(d) = haskey(PSD_GENERATOR_FUEL, d) && PSD_GENERATOR_FUEL[d] ∈ 𝓕
@@ -230,236 +240,422 @@ function genesysmod_build_model_power_dispatch(s_dispatch::PowerSectorDispatch; 
     variable_costs = Dict((r,d) => (has_fuel(d) ?
         ResourceCosts[r, PSD_GENERATOR_FUEL[d], y] * InputActivityRatio[r, d, PSD_GENERATOR_FUEL[d], 1, y] * 3.6 : 0.0)
         for r ∈ 𝓡, d ∈ 𝓓)
-    # NOTE: as in GAMS, the CO2 costs (Mt/PJ * €/t) are not converted to €/MWh like the
-    # variable costs
+    # CO2 in Mt/PJ; times the CO2 price in M€/Mt it gives M€/PJ, converted to €/MWh with 3.6 like
+    # the variable costs (GAMS leaves out this conversion, so its CO2 costs are 3.6 times too low)
     co2_activity_ratio = Dict(d => (d ∈ PSD_CO2_GENERATORS && has_fuel(d) ?
         EmissionContentPerFuel[PSD_GENERATOR_FUEL[d], "CO2"] * InputActivityRatio[dbr, d, PSD_GENERATOR_FUEL[d], 1, y] *
         EmissionActivityRatio[dbr, d, 1, "CO2", y] : 0.0) for d ∈ 𝓓)
+    generation_costs = Dict((r,d) => variable_costs[r,d] + co2_activity_ratio[d] * co2_price * 3.6 for r ∈ 𝓡, d ∈ 𝓓)
 
-    # available dispatchable capacity, generation of the variable generators (GW)
+    # dispatchable generators with an available capacity (the others are fixed to 0 in GAMS)
     dispatchable = [(r,d) for r ∈ 𝓡 for d ∈ 𝓓 if TotalCapacityAnnual[y,d,r] * AvailabilityFactor[r,d,y] != 0]
-    available_capacity = Dict((r,d) => TotalCapacityAnnual[y,d,r] * AvailabilityFactor[r,d,y] for (r,d) ∈ dispatchable)
-    variable_generation = Dict((r,v) => TotalCapacityAnnual[y,v,r] * AvailabilityFactor[r,v,y] .* hour_series(series, r)
-        for r ∈ 𝓡 for (v, series) ∈ PSD_VARIABLE_GENERATORS if v ∈ 𝓥)
-    variable_generation_total = Dict(r => sum(variable_generation[r,v] for v ∈ 𝓥; init=zeros(length(𝓗_year))) for r ∈ 𝓡)
+    dispatchable_capacity = Dict(g => TotalCapacityAnnual[y,g[2],g[1]] for g ∈ dispatchable)
+    availability_factor = Dict(g => AvailabilityFactor[g[1],g[2],y] for g ∈ dispatchable)
+    ramping = [g for g ∈ dispatchable if haskey(PSD_RAMPING_FACTOR, g[2])]
 
-    # transmission: a flow variable per pair of regions, limited by the smaller of the two
-    # trade capacities (in GAMS PowerFlow(r,rr) = -PowerFlow(rr,r) with both NTC limits)
-    transmission_capacity(r, rr) = max(TotalTradeCapacity[y,"Power",r,rr], 0.0)
-    lines = [(r,rr) for (i,r) ∈ enumerate(𝓡) for rr ∈ 𝓡[i+1:end]
-        if transmission_capacity(r,rr) != 0 && transmission_capacity(rr,r) != 0]
-    line_capacity = Dict((r,rr) => min(transmission_capacity(r,rr), transmission_capacity(rr,r)) for (r,rr) ∈ lines)
-    lines_to = Dict(r => [(a,b) for (a,b) ∈ lines if b == r] for r ∈ 𝓡)
-    lines_from = Dict(r => [(a,b) for (a,b) ∈ lines if a == r] for r ∈ 𝓡)
+    # variable generators with a capacity; capacity factor = hourly series * availability factor
+    variable = [(r,v) for r ∈ 𝓡 for v ∈ 𝓥 if TotalCapacityAnnual[y,v,r] != 0]
+    variable_capacity = Dict(g => TotalCapacityAnnual[y,g[2],g[1]] for g ∈ variable)
+    series_of = Dict(PSD_VARIABLE_GENERATORS)
+    capacity_factor = Dict(g => hour_series(series_of[g[2]], g[1]) .* AvailabilityFactor[g[1],g[2],y] for g ∈ variable)
 
-    # storages (GW, GWh); the start level is converted from PJ as in GAMS (/3.6*1000/10)
-    storage_efficiency = Dict(s => OutputActivityRatio[dbr, storage[s].technology, "Power", 2, y] for s ∈ 𝓢)
-    storages = [(r,s) for r ∈ 𝓡 for s ∈ 𝓢 if TotalCapacityAnnual[y,storage[s].technology,r] != 0]
-    storage_capacity_p = Dict((r,s) => TotalCapacityAnnual[y,storage[s].technology,r] for (r,s) ∈ storages)
-    storage_startlevel = Dict((r,s) => StorageLevelYearStart[s,y,r]/3.6*1000/10 for (r,s) ∈ storages)
-    storage_capacity_e = Dict((r,s) => max(storage_capacity_p[r,s]*storage[s].hours*8760, storage_startlevel[r,s])
-        for (r,s) ∈ storages)
+    #
+    # ####### Transmission #############
+    #
 
-    # hourly demand (GWh): power use of each sector in the investment run spread over its load profile
-    demand = Dict{Tuple{String,Int},Float64}()
-    for r ∈ 𝓡
-        load = zeros(length(𝓗_year))
-        for (se, series) ∈ PSD_SECTOR_LOAD_SERIES
-            se ∈ 𝓢𝓮 || continue
-            sector_demand = se == "Power" ? power_demand[r] :
-                sum(UseByTechnologyAnnual[y,t,"Power",r] for t ∈ Sets.Technology if TagTechnologyToSector[t,se] != 0; init=0.0)
-            profile = hour_series(series, r)
-            sum(profile) != 0 && (load .+= sector_demand/3.6*1000 .* profile ./ sum(profile))
-        end
-        for h ∈ 𝓗
-            demand[(r,h)] = load[h]
+    transmission_capacity = Dict((r,rr) => TotalTradeCapacity[y,"Power",r,rr]
+        for r ∈ 𝓡 for rr ∈ 𝓡 if r != rr && TotalTradeCapacity[y,"Power",r,rr] != 0)
+    arcs = collect(keys(transmission_capacity))
+    sort!(arcs)
+
+    #
+    # ####### Storages #############
+    #
+
+    # power (GW) from the discharging technologies, energy (GWh) from the storage capacity
+    storage_capacity_p = Dict((r,s) => sum(TotalCapacityAnnual[y,t,r] for t ∈ discharging[s]; init=0.0) for r ∈ 𝓡, s ∈ 𝓢)
+    storage_capacity_e = Dict((r,s) => TotalStorageCapacityAnnual[s,y,r]*1000/3.6 for r ∈ 𝓡, s ∈ 𝓢)
+    storages = [(r,s) for r ∈ 𝓡 for s ∈ 𝓢 if storage_capacity_p[r,s] != 0 && storage_capacity_e[r,s] != 0]
+    storage_efficiency = Dict(s => (storage[s].technology ∈ 𝓣 ?
+        OutputActivityRatio[dbr, storage[s].technology, "Power", 2, y] : 0.0) for s ∈ 𝓢)
+
+    # start level (GWh): level of the investment run at the start of the dispatched period, i.e.
+    # at its last timeslice before the first hour, or at the start of the year
+    level = create_daa(read_investment_result(run, "StorageLevelYearStart"), "", 𝓢, [y], 𝓡)[:, y, :]
+    if first(𝓗) > 1
+        ts = read_investment_result(run, "StorageLevelTSStart")
+        ts = ts[ts[!,2] .== y, :]
+        before = filter(<=(first(𝓗)), unique(ts[!,3]))
+        if !isempty(before)
+            level = create_daa(ts[ts[!,3] .== maximum(before), [1, 4, ncol(ts)]], "", 𝓢, 𝓡)
         end
     end
+    storage_startlevel = Dict((r,s) => min(level[s,r]*1000/3.6, storage_capacity_e[r,s]) for (r,s) ∈ storages)
 
     #
-    # ####### Model #############
+    # ####### Demand #############
     #
+
+    # power use of each sector (GWh) spread over its load profile
+    sector_load_curve = Dict{Tuple{String,String},Vector{Float64}}()
+    for r ∈ 𝓡, (se, series) ∈ PSD_SECTOR_LOAD_SERIES
+        se ∈ 𝓢𝓮 || continue
+        sector_demand = se == "Power" ? power_demand[r] :
+            sum(UseByTechnologyAnnual[y,t,"Power",r] for t ∈ Sets.Technology if TagTechnologyToSector[t,se] != 0; init=0.0)
+        profile = hour_series(series, r)
+        sector_load_curve[(r,se)] = sum(profile) != 0 ?
+            sector_demand/3.6*1000 .* profile ./ sum(profile) : zeros(length(profile))
+    end
+
+    return (year=y, model_region=model_region, emissionPathway=emissionPathway,
+        emissionScenario=emissionScenario, regions=𝓡, hours=𝓗, sectors=[se for (se, _) ∈ PSD_SECTOR_LOAD_SERIES if se ∈ 𝓢𝓮],
+        dispatchable=dispatchable, dispatchable_capacity=dispatchable_capacity,
+        availability_factor=availability_factor, ramping=ramping, variable=variable,
+        variable_capacity=variable_capacity, capacity_factor=capacity_factor,
+        generation_costs=generation_costs, variable_costs=variable_costs, co2_price=co2_price,
+        arcs=arcs, transmission_capacity=transmission_capacity, storages=storages,
+        storage_capacity_p=storage_capacity_p, storage_capacity_e=storage_capacity_e,
+        storage_efficiency=storage_efficiency, storage_losses=Dict(s => storage[s].losses for s ∈ 𝓢),
+        storage_startlevel=storage_startlevel, sector_load_curve=sector_load_curve,
+        resourcecosts=ResourceCosts)
+end
+
+"""
+Hourly power demand (GWh) of each region. As in GAMS, the h2 price/quantity curves leave out the
+Transformation sector and add `priceQuantity_quantity` to every region (except for the run
+computing the baseline flows), and the transmission curves set the demand of
+`priceQuantity_region` to 0.
+"""
+function power_dispatch_demand(p, s_dispatch::PowerSectorDispatch; baseline=false)
+    h2 = s_dispatch.priceQuantityCurves == "h2" && !baseline
+    demand = Dict(r => sum(p.sector_load_curve[(r,se)] for se ∈ p.sectors if !(h2 && se == "Transformation");
+        init=zeros(8760)) .+ (h2 ? s_dispatch.priceQuantity_quantity : 0.0) for r ∈ p.regions)
+    if s_dispatch.priceQuantityCurves == "transmission"
+        demand[s_dispatch.priceQuantity_region] .= 0
+    end
+    return demand
+end
+
+"""
+Build the LP of genesysmod_dispatch.gms for the given hourly demand. `fixed_flows` fixes the
+power flows (Dict (r,rr,h) => value) for the second stage of the h2 price/quantity curves;
+`capacity_margin` is added to the transmission capacities, as GAMS does (0.001) when the fixed
+flows come from a baseline file.
+"""
+function power_dispatch_model(p, demand, s_dispatch::PowerSectorDispatch; fixed_flows=nothing, capacity_margin=0.0)
+    𝓡 = p.regions
+    𝓗 = p.hours
+    arcs = p.arcs
+    arc_set = Set(arcs)
+    transmission_capacity = Dict(a => p.transmission_capacity[a] + capacity_margin for a ∈ arcs)
 
     model = JuMP.Model()
 
-    @variable(model, DispatchableGeneration[dispatchable, 𝓗] >= 0)
-    @variable(model, 0 <= Storage_In[(r,s) ∈ storages, 𝓗] <= storage_capacity_p[r,s])
-    @variable(model, 0 <= Storage_Out[(r,s) ∈ storages, 𝓗] <= storage_capacity_p[r,s])
-    @variable(model, Storage_SOC[storages, 𝓗] >= 0)
-    @variable(model, -line_capacity[r,rr] <= PowerFlow[(r,rr) ∈ lines, 𝓗] <= line_capacity[r,rr])
+    @variable(model, DispatchableGeneration[p.dispatchable, 𝓗] >= 0)
+    @variable(model, DispatchableGeneration_up[p.ramping, 𝓗] >= 0)
+    @variable(model, DispatchableGeneration_down[p.ramping, 𝓗] >= 0)
+    @variable(model, VariableGeneration[p.variable, 𝓗] >= 0)
+    @variable(model, Storage_In[p.storages, 𝓗] >= 0)
+    @variable(model, Storage_Out[p.storages, 𝓗] >= 0)
+    @variable(model, Storage_SOC[p.storages, 𝓗] >= 0)
     @variable(model, Curtailment[𝓡, 𝓗] >= 0)
+    @variable(model, PowerFlow[arcs, 𝓗])
+    @variable(model, PowerFlow_positive[arcs, 𝓗] >= 0)
+    @variable(model, PowerFlow_negative[arcs, 𝓗] >= 0)
     @variable(model, InfeasibleGeneration[𝓡, 𝓗] >= 0)
+    @variable(model, InfeasibleGeneration_neg[𝓡, 𝓗] >= 0)
 
-    # the eps-weighted terms of the GAMS objective (storage output, curtailment, absolute
-    # flows) have no cost and are left out
+    # NE0_Obj; the eps-weighted terms (storage output, curtailment, absolute flows) cost nothing
     @objective(model, MOI.MIN_SENSE,
-        sum(DispatchableGeneration[(r,d),h] * (variable_costs[r,d] + co2_activity_ratio[d]*co2_price)
-            for (r,d) ∈ dispatchable for h ∈ 𝓗; init=0.0)
-        + PSD_INFEASIBILITY_PENALTY * sum(InfeasibleGeneration[r,h] for r ∈ 𝓡 for h ∈ 𝓗))
+        sum(DispatchableGeneration[g,h] * p.generation_costs[g] for g ∈ p.dispatchable for h ∈ 𝓗; init=0.0)
+        + PSD_INFEASIBILITY_PENALTY * sum(InfeasibleGeneration[r,h] + InfeasibleGeneration_neg[r,h] for r ∈ 𝓡 for h ∈ 𝓗))
 
-    for (r,d) ∈ dispatchable, h ∈ 𝓗
-        set_upper_bound(DispatchableGeneration[(r,d),h], available_capacity[r,d])
+    for g ∈ p.dispatchable, h ∈ 𝓗
+        (r,d) = g
+        @constraint(model, DispatchableGeneration[g,h] <= p.dispatchable_capacity[g]*p.availability_factor[g],
+            base_name="NE2a_DispGeneration1|$(r)|$(d)|$(h)")
         if haskey(PSD_MIN_ACTIVITY, d)
-            set_lower_bound(DispatchableGeneration[(r,d),h], PSD_MIN_ACTIVITY[d] * available_capacity[r,d])
-        end
-        # ramping is limited relative to the installed (not the available) capacity
-        if haskey(PSD_RAMPING_FACTOR, d) && h != first(𝓗)
-            ramp = TotalCapacityAnnual[y,d,r] * PSD_RAMPING_FACTOR[d]
-            @constraint(model, -ramp <= DispatchableGeneration[(r,d),h] - DispatchableGeneration[(r,d),h-1] <= ramp,
-                base_name="NR1_ProductionChange|$(r)|$(d)|$(h)")
+            @constraint(model, DispatchableGeneration[g,h] >= PSD_MIN_ACTIVITY[d]*p.dispatchable_capacity[g]*p.availability_factor[g],
+                base_name="NE2b_DispGenerationMinActivity|$(r)|$(d)|$(h)")
         end
     end
 
-    for (r,s) ∈ storages, h ∈ 𝓗
-        eff = storage_efficiency[s]
-        previous = h == first(𝓗) ? nothing : Storage_SOC[(r,s),h-1]
-        @constraint(model, Storage_SOC[(r,s),h] ==
-            (isnothing(previous) ? storage_startlevel[r,s] : previous*(1-storage[s].losses))
-            + Storage_In[(r,s),h]*(1+eff)/2 - Storage_Out[(r,s),h]/(1+eff)*2,
+    for g ∈ p.variable, h ∈ 𝓗
+        (r,v) = g
+        if p.capacity_factor[g][h] != 0
+            @constraint(model, VariableGeneration[g,h] == p.variable_capacity[g]*p.capacity_factor[g][h],
+                base_name="NE2c_VarGeneration|$(r)|$(v)|$(h)")
+        else
+            fix(VariableGeneration[g,h], 0; force=true)
+        end
+    end
+
+    for u ∈ p.storages, h ∈ 𝓗
+        (r,s) = u
+        eff = p.storage_efficiency[s]
+        # the level before the first hour is the start level in NE3 but 0 in NE5a, as in GAMS
+        previous = h == first(𝓗) ? nothing : Storage_SOC[u,h-1]
+        @constraint(model, (isnothing(previous) ? p.storage_startlevel[u] : previous*(1-p.storage_losses[s]))
+            + Storage_In[u,h]*(1+eff)/2 - Storage_Out[u,h]/(1+eff)*2 == Storage_SOC[u,h],
             base_name="NE3_StorageSOC|$(r)|$(s)|$(h)")
-        # as in GAMS, the level before the first hour counts as empty here
-        @constraint(model, Storage_Out[(r,s),h] <= (isnothing(previous) ? 0 : previous),
+        @constraint(model, Storage_In[u,h] <= p.storage_capacity_p[u],
+            base_name="NE4a_StorageST_IN_p|$(r)|$(s)|$(h)")
+        @constraint(model, Storage_Out[u,h] <= p.storage_capacity_p[u],
+            base_name="NE4b_StorageST_OUT_p|$(r)|$(s)|$(h)")
+        @constraint(model, Storage_Out[u,h] <= (isnothing(previous) ? 0 : previous),
             base_name="NE5a_StorageST_OUT_soc|$(r)|$(s)|$(h)")
-        @constraint(model, Storage_In[(r,s),h] <= storage_capacity_e[r,s] - (isnothing(previous) ? 0 : previous),
+        @constraint(model, Storage_In[u,h] <= p.storage_capacity_e[u] - (isnothing(previous) ? 0 : previous),
             base_name="NE5a_StorageST_IN_soc|$(r)|$(s)|$(h)")
     end
 
-    for r ∈ 𝓡
-        generators = [g for g ∈ dispatchable if g[1] == r]
-        units = [u for u ∈ storages if u[1] == r]
+    for g ∈ p.ramping, h ∈ 𝓗
+        (r,d) = g
+        if h == first(𝓗)
+            fix(DispatchableGeneration_up[g,h], 0; force=true)
+            fix(DispatchableGeneration_down[g,h], 0; force=true)
+            continue
+        end
+        @constraint(model, DispatchableGeneration[g,h] - DispatchableGeneration[g,h-1]
+            == DispatchableGeneration_up[g,h] - DispatchableGeneration_down[g,h],
+            base_name="NR1_ProductionChange|$(r)|$(d)|$(h)")
+        @constraint(model, DispatchableGeneration_up[g,h] <= p.dispatchable_capacity[g]*PSD_RAMPING_FACTOR[d],
+            base_name="NR2_RampingUpLimit|$(r)|$(d)|$(h)")
+        @constraint(model, DispatchableGeneration_down[g,h] <= p.dispatchable_capacity[g]*PSD_RAMPING_FACTOR[d],
+            base_name="NR3_RampingDownLimit|$(r)|$(d)|$(h)")
+    end
+
+    for a ∈ arcs, h ∈ 𝓗
+        (r,rr) = a
+        # PowerFlow(rr,r) is fixed to 0 in GAMS when there is no capacity from rr to r
+        @constraint(model, PowerFlow[a,h] == ((rr,r) ∈ arc_set ? -PowerFlow[(rr,r),h] : 0),
+            base_name="NF1_ReverseFlow|$(r)|$(rr)|$(h)")
+        @constraint(model, PowerFlow[a,h] <= transmission_capacity[a],
+            base_name="NF2a_NtcPos|$(r)|$(rr)|$(h)")
+        @constraint(model, PowerFlow[a,h] >= -transmission_capacity[a],
+            base_name="NF2b_NtcNeg|$(r)|$(rr)|$(h)")
+        @constraint(model, PowerFlow[a,h] == PowerFlow_positive[a,h] - PowerFlow_negative[a,h],
+            base_name="NF3_AbsoluteFlowHelper|$(r)|$(rr)|$(h)")
+        if !isnothing(fixed_flows)
+            fix(PowerFlow[a,h], get(fixed_flows, (r,rr,h), 0.0); force=true)
+        end
+    end
+
+    inflows = Dict(r => [a for a ∈ arcs if a[2] == r] for r ∈ 𝓡)
+
+    if s_dispatch.priceQuantityCurves == "transmission"
+        tag_import = s_dispatch.priceQuantity_type == "import" ? 1 : s_dispatch.priceQuantity_type == "export" ? -1 : 0
+        reg = s_dispatch.priceQuantity_region
         for h ∈ 𝓗
-            demand[(r,h)] == 0 && continue
+            @constraint(model, sum(PowerFlow[a,h] for a ∈ inflows[reg]; init=0)
+                + InfeasibleGeneration[reg,h] - InfeasibleGeneration_neg[reg,h]
+                == s_dispatch.priceQuantity_quantity * tag_import,
+                base_name="Add_PriceQuantityConstraint|$(h)")
+        end
+    end
+
+    for r ∈ 𝓡
+        generators = [g for g ∈ p.dispatchable if g[1] == r]
+        variable_generators = [g for g ∈ p.variable if g[1] == r]
+        units = [u for u ∈ p.storages if u[1] == r]
+        for h ∈ 𝓗
+            demand[r][h] == 0 && continue
             @constraint(model,
                 sum(DispatchableGeneration[g,h] for g ∈ generators; init=0)
-                + variable_generation_total[r][h]
+                + sum(VariableGeneration[g,h] for g ∈ variable_generators; init=0)
                 + InfeasibleGeneration[r,h]
-                + sum(Storage_Out[u,h] - Storage_In[u,h] for u ∈ units; init=0)
-                + sum(PowerFlow[l,h] for l ∈ lines_to[r]; init=0)
-                - sum(PowerFlow[l,h] for l ∈ lines_from[r]; init=0)
-                == demand[(r,h)] + Curtailment[r,h],
+                + sum(Storage_Out[u,h] for u ∈ units; init=0)
+                - sum(Storage_In[u,h] for u ∈ units; init=0)
+                + sum(PowerFlow[a,h] for a ∈ inflows[r]; init=0)
+                == demand[r][h] + Curtailment[r,h],
                 base_name="NEB1_EnergyBalance|$(r)|$(h)")
         end
     end
 
-    data = Dict("Regions" => 𝓡, "Hours" => 𝓗, "Year" => y, "DispatchableGenerators" => 𝓓,
-        "VariableGenerators" => 𝓥, "Storages" => 𝓢, "Dispatchable" => dispatchable,
-        "VariableGeneration" => variable_generation, "StorageUnits" => storages, "Lines" => lines,
-        "LinesTo" => lines_to, "LinesFrom" => lines_from,
-        "Demand" => demand, "VariableCosts" => variable_costs, "CO2Price" => co2_price,
-        "ResourceCosts" => ResourceCosts)
-    return model, data
+    return model
+end
+
+function _power_dispatch_baseline_file(p, dispatch_resdir)
+    joinpath(dispatch_resdir, "01_Baseline_$(p.year)_$(p.model_region)_$(p.emissionPathway)_$(p.emissionScenario).csv")
+end
+
+"Power flows of the baseline (Dict (r,rr,h) => value, rounded to 5 digits as in GAMS), or nothing."
+function _read_power_dispatch_baseline(p, dispatch_resdir)
+    fn = _power_dispatch_baseline_file(p, dispatch_resdir)
+    isfile(fn) || return nothing
+    return Dict((String(row.Region), String(row.Region2), row.Hour) => round(row.Value; digits=5)
+        for row ∈ eachrow(CSV.read(fn, DataFrame)))
+end
+
+"""
+Build the power sector dispatch model, for the first solve of the run. A previous investment
+run is necessary to read in the investment decisions and the resource costs.
+"""
+function genesysmod_build_model_power_dispatch(s_dispatch::PowerSectorDispatch; resultdir, kwargs...)
+    p = power_dispatch_parameters(s_dispatch; resultdir=resultdir, kwargs...)
+    if s_dispatch.priceQuantityCurves == "h2"
+        baseline = s_dispatch.priceQuantity_use_base_file ?
+            _read_power_dispatch_baseline(p, joinpath(resultdir, "PowerSectorDispatch")) : nothing
+        if isnothing(baseline)
+            return power_dispatch_model(p, power_dispatch_demand(p, s_dispatch; baseline=true), s_dispatch), p
+        end
+        return power_dispatch_model(p, power_dispatch_demand(p, s_dispatch), s_dispatch;
+            fixed_flows=baseline, capacity_margin=0.001), p
+    end
+    return power_dispatch_model(p, power_dispatch_demand(p, s_dispatch), s_dispatch), p
 end
 
 """
 Run the power sector dispatch (`PowerSectorDispatch`): an hourly dispatch of the power sector
 for all regions, with the capacities of a previous investment run. Called by
 `genesysmod_dispatch` when `switch_dispatch` is a `PowerSectorDispatch`.
+
+With `priceQuantityCurves = "h2"` the power flows are fixed to those of a baseline: read from
+`01_Baseline_*.csv` if it exists and `priceQuantity_use_base_file` is set, otherwise computed by
+a first solve without the extra demand and written to that file.
 """
 function genesysmod_power_dispatch(s_dispatch::PowerSectorDispatch; solver, year, model_region,
         data_base_region, data_file, hourly_data_file, threads, emissionPathway, emissionScenario,
         inputdir, resultdir, switch_raw_results, extr_str_results, extr_str_dispatch,
-        dispatch_week=nothing, solver_log=true, solver_attr=Dict())
+        dispatch_week=nothing, solver_log=true, solver_attr=Dict(), switch_results_db=0)
 
-    model, data = genesysmod_build_model_power_dispatch(s_dispatch; year=year,
+    dispatch_resdir = joinpath(resultdir, "PowerSectorDispatch")
+    isdir(dispatch_resdir) || mkdir(dispatch_resdir)
+
+    model, p = genesysmod_build_model_power_dispatch(s_dispatch; year=year,
         model_region=model_region, data_base_region=data_base_region, data_file=data_file,
         hourly_data_file=hourly_data_file, emissionPathway=emissionPathway,
         emissionScenario=emissionScenario, inputdir=inputdir, resultdir=resultdir,
         switch_raw_results=switch_raw_results, extr_str_results=extr_str_results,
         dispatch_week=dispatch_week)
 
-    dispatch_resdir = joinpath(resultdir, "PowerSectorDispatch")
-    isdir(dispatch_resdir) || mkdir(dispatch_resdir)
-
     # solver options as in the gurobi.opt / cplex.opt of genesysmod_dispatch.gms
-    set_optimizer(model, solver)
-    if solver_name(model) == "Gurobi"
-        set_optimizer_attribute(model, "Threads", threads)
-        set_optimizer_attribute(model, "Method", 2)
-        set_optimizer_attribute(model, "BarHomogeneous", 1)
-        set_optimizer_attribute(model, "Crossover", 0)
-        if solver_log
-            set_optimizer_attribute(model, "LogFile", joinpath(dispatch_resdir, "Run_dispatch_$(year)_$(today()).log"))
+    function solve!(model)
+        set_optimizer(model, solver)
+        if solver_name(model) == "Gurobi"
+            set_optimizer_attribute(model, "Threads", threads)
+            set_optimizer_attribute(model, "Method", 2)
+            set_optimizer_attribute(model, "BarHomogeneous", 1)
+            set_optimizer_attribute(model, "Crossover", 0)
+            if solver_log
+                set_optimizer_attribute(model, "LogFile", joinpath(dispatch_resdir, "Run_dispatch_$(year)_$(today()).log"))
+            end
+        elseif solver_name(model) == "CPLEX"
+            set_optimizer_attribute(model, "CPX_PARAM_THREADS", threads)
+            set_optimizer_attribute(model, "CPX_PARAM_PARALLELMODE", -1)
+            set_optimizer_attribute(model, "CPX_PARAM_LPMETHOD", 4)
+            set_optimizer_attribute(model, "CPX_PARAM_SOLUTIONTYPE", 2)
+        elseif solver_name(model) == "HiGHS"
+            set_optimizer_attribute(model, "solver", "ipm")
+            set_optimizer_attribute(model, "run_crossover", "off")
+            if solver_log
+                set_optimizer_attribute(model, "log_file", joinpath(dispatch_resdir, "Run_dispatch_$(year)_$(today()).log"))
+            end
         end
-    elseif solver_name(model) == "CPLEX"
-        set_optimizer_attribute(model, "CPX_PARAM_THREADS", threads)
-        set_optimizer_attribute(model, "CPX_PARAM_PARALLELMODE", -1)
-        set_optimizer_attribute(model, "CPX_PARAM_LPMETHOD", 4)
-        set_optimizer_attribute(model, "CPX_PARAM_SOLUTIONTYPE", 2)
-    elseif solver_name(model) == "HiGHS"
-        set_optimizer_attribute(model, "solver", "ipm")
-        set_optimizer_attribute(model, "run_crossover", "off")
-        if solver_log
-            set_optimizer_attribute(model, "log_file", joinpath(dispatch_resdir, "Run_dispatch_$(year)_$(today()).log"))
+        for (k,v) in solver_attr
+            try
+                set_optimizer_attribute(model, k, v)
+            catch e
+                println("Warning: Could not set solver attribute $k to $v. Error: $e")
+            end
         end
-    end
-    for (k,v) in solver_attr
-        try
-            set_optimizer_attribute(model, k, v)
-        catch e
-            println("Warning: Could not set solver attribute $k to $v. Error: $e")
-        end
+        optimize!(model)
+        feasible = primal_status(model) == MOI.FEASIBLE_POINT
+        feasible || println("Termination status:", termination_status(model), ".")
+        feasible && termination_status(model) != MOI.OPTIMAL &&
+            @warn "Solver did not certify optimality ($(termination_status(model))); using the feasible solution."
+        return feasible
     end
 
     println("model_region = $model_region")
     println("data_file = $data_file")
     println("solver = $solver")
-    optimize!(model)
 
-    if primal_status(model) == MOI.FEASIBLE_POINT
-        termination_status(model) == MOI.OPTIMAL ||
-            @warn "Solver did not certify optimality ($(termination_status(model))); writing dispatch results from the feasible solution."
-        genesysmod_power_dispatch_results(model, data, dispatch_resdir,
-            "$(year)_$(model_region)_$(emissionPathway)_$(emissionScenario)_$(extr_str_dispatch)")
-    else
-        println("Termination status:", termination_status(model), ".")
+    baseline_run = s_dispatch.priceQuantityCurves == "h2" &&
+        (!s_dispatch.priceQuantity_use_base_file || isnothing(_read_power_dispatch_baseline(p, dispatch_resdir)))
+    baseline_run && println("No base file used: computing the power flows of the baseline first.")
+    feasible = solve!(model)
+
+    if feasible && baseline_run
+        flows = Dict((a[1], a[2], h) => value(model[:PowerFlow][a,h]) for a ∈ p.arcs for h ∈ p.hours)
+        println("Writing the base file for the next runs.")
+        CSV.write(_power_dispatch_baseline_file(p, dispatch_resdir),
+            DataFrame([(Region=k[1], Region2=k[2], Hour=k[3], Value=v) for (k,v) ∈ flows if v != 0]))
+        println("Computing the second stage with fixed power flows.")
+        model = power_dispatch_model(p, power_dispatch_demand(p, s_dispatch), s_dispatch; fixed_flows=flows)
+        feasible = solve!(model)
+    end
+
+    if feasible
+        suffix = "$(year)_$(model_region)_$(emissionPathway)_$(emissionScenario)_$(extr_str_dispatch)"
+        if s_dispatch.priceQuantity_quantity != 0
+            suffix *= "_$(s_dispatch.priceQuantity_region)_$(s_dispatch.priceQuantity_type)$(s_dispatch.priceQuantity_quantity)"
+        end
+        genesysmod_power_dispatch_results(model, p, power_dispatch_demand(p, s_dispatch), s_dispatch,
+            dispatch_resdir, suffix, switch_results_db)
     end
 
     release_dbs()
-    return model, data
+    return model, Dict("Parameters" => p, "ResourceCosts" => p.resourcecosts)
 end
 
 """
 Write the results of the power sector dispatch, in the layout of the GAMS outputs: hourly
 production, demand, curtailment, infeasible generation and net imports per region
-(`Output_dispatch`), storage operation (`Output_stor_oper`) and power prices from the duals of
-the energy balance in €/MWh (`Output_marginalcosts`).
+(`Output_dispatch`), storage operation (`Output_stor_oper`, not for price/quantity runs) and the
+duals of the energy balance in €/MWh (`Output_marginalcosts`). With `switch_results_db = 1`
+the same tables go to the database of the dispatch result directory.
 """
-function genesysmod_power_dispatch_results(model, data, dispatch_resdir, suffix)
-    𝓗 = data["Hours"]
+function genesysmod_power_dispatch_results(model, p, demand, s_dispatch, dispatch_resdir, suffix, switch_results_db)
+    𝓗 = p.hours
+    tables = Pair{String,DataFrame}[]
+
     output = DataFrame(Type=String[], Region=String[], Technology=String[], Hour=Int[], Value=Float64[])
-    for ((r,v), generation) ∈ data["VariableGeneration"], h ∈ 𝓗
-        push!(output, ("prod", r, v, h, generation[h]))
+    for g ∈ p.variable, h ∈ 𝓗
+        push!(output, ("prod", g[1], g[2], h, value(model[:VariableGeneration][g,h])))
     end
-    for (r,d) ∈ data["Dispatchable"], h ∈ 𝓗
-        push!(output, ("prod", r, d, h, value(model[:DispatchableGeneration][(r,d),h])))
+    for g ∈ p.dispatchable, h ∈ 𝓗
+        push!(output, ("prod", g[1], g[2], h, value(model[:DispatchableGeneration][g,h])))
     end
-    for r ∈ data["Regions"], h ∈ 𝓗
-        push!(output, ("dem", r, "dem", h, data["Demand"][(r,h)]))
+    for r ∈ p.regions, h ∈ 𝓗
+        push!(output, ("dem", r, "dem", h, demand[r][h]))
         push!(output, ("cur", r, "cur", h, -value(model[:Curtailment][r,h])))
         push!(output, ("inf", r, "inf", h, value(model[:InfeasibleGeneration][r,h])))
         push!(output, ("flow", r, "flow", h,
-            sum(value(model[:PowerFlow][l,h]) for l ∈ data["LinesTo"][r]; init=0.0)
-            - sum(value(model[:PowerFlow][l,h]) for l ∈ data["LinesFrom"][r]; init=0.0)))
+            sum(value(model[:PowerFlow][a,h]) for a ∈ p.arcs if a[2] == r; init=0.0)))
     end
-    CSV.write(joinpath(dispatch_resdir, "Output_dispatch_$(suffix).csv"), output[output.Value .!= 0, :])
+    push!(tables, "dispatch" => output[output.Value .!= 0, :])
 
-    stor_oper = DataFrame(Region=String[], Storage=String[], Hour=Int[], Type=String[], Value=Float64[])
-    for (r,s) ∈ data["StorageUnits"], h ∈ 𝓗
-        s_in = value(model[:Storage_In][(r,s),h])
-        s_out = value(model[:Storage_Out][(r,s),h])
-        push!(stor_oper, (r, s, h, "s_in", -s_in))
-        push!(stor_oper, (r, s, h, "s_out", s_out))
-        push!(stor_oper, (r, s, h, "s_soc", value(model[:Storage_SOC][(r,s),h])))
-        push!(stor_oper, (r, s, h, "s_net_out", s_out - s_in))
+    if s_dispatch.priceQuantity_quantity == 0
+        stor_oper = DataFrame(Region=String[], Storage=String[], Hour=Int[], Type=String[], Value=Float64[])
+        for u ∈ p.storages, h ∈ 𝓗
+            s_in = value(model[:Storage_In][u,h])
+            s_out = value(model[:Storage_Out][u,h])
+            push!(stor_oper, (u[1], u[2], h, "s_in", -s_in))
+            push!(stor_oper, (u[1], u[2], h, "s_out", s_out))
+            push!(stor_oper, (u[1], u[2], h, "s_soc", value(model[:Storage_SOC][u,h])))
+            push!(stor_oper, (u[1], u[2], h, "s_net_out", s_out - s_in))
+        end
+        push!(tables, "stor_oper" => stor_oper[stor_oper.Value .!= 0, :])
     end
-    CSV.write(joinpath(dispatch_resdir, "Output_stor_oper_$(suffix).csv"), stor_oper[stor_oper.Value .!= 0, :])
 
     marginalcosts = DataFrame(Region=String[], Hour=Int[], Value=Float64[])
     if has_duals(model)
-        for r ∈ data["Regions"], h ∈ 𝓗
+        for r ∈ p.regions, h ∈ 𝓗
             c = constraint_by_name(model, "NEB1_EnergyBalance|$(r)|$(h)")
             c === nothing || push!(marginalcosts, (r, h, dual(c)))
         end
     end
-    CSV.write(joinpath(dispatch_resdir, "Output_marginalcosts_$(suffix).csv"), marginalcosts)
+    push!(tables, "marginalcosts" => marginalcosts)
+
+    for (name, df) ∈ tables
+        CSV.write(joinpath(dispatch_resdir, "Output_$(name)_$(suffix).csv"), df)
+    end
+    if switch_results_db == 1
+        run = (model_region=p.model_region, emissionPathway=p.emissionPathway, emissionScenario=p.emissionScenario)
+        con = _db_connect(joinpath(dispatch_resdir, DB_FILENAME))
+        for (name, df) ∈ tables
+            table = "output_power_" * name
+            _db_attempt(() -> _db_write_scenario!(con, table, _with_run_context(df, run, suffix), suffix), table)
+        end
+    end
 end

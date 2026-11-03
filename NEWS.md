@@ -7,7 +7,12 @@ Release Notes
   all sectors of one region). It builds its own LP from the investment results and the hourly
   time series, and writes `Output_dispatch_*`, `Output_stor_oper_*` and
   `Output_marginalcosts_*` CSVs to `<resultdir>/PowerSectorDispatch/`. The investment results
-  are read from the raw CSV files, the database or the TXT file, whichever exists.
+  are read from the raw CSV files, the database or the TXT file, whichever exists. The
+  equations keep their GAMS names; the h2 and transmission price/quantity curves are ported.
+  Differences to GAMS: the storage power and energy capacities and the start level come from
+  the investment run (GAMS: power × fixed hours × 8760, start level /10), and the CO2 costs
+  are converted to €/MWh like the fuel costs (GAMS leaves them in M€/PJ).
+- `genesysmod_dispatch` takes `switch_results_db`, for all dispatch types.
 - The fuel costs used by that dispatch come from the duals of the energy balances (EB2
   weighted by YearSplit, EB3 for time-independent fuels), undiscounted to the model year.
   Every investment run now writes them (`ResourceCosts_*.csv`) together with the availability

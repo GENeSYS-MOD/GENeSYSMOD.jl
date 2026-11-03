@@ -162,7 +162,8 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
         switch_employment_calculation = 0, switch_endogenous_employment = 0, employment_data_file = "",
         elmod_dunkelflaute = 0, switch_raw_results = CSVResult(), switch_processed_results = 1, switch_LCOE_calc=0,
         switch_dispatch = OneNodeSimple("DE"), extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",
-        switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1, dispatch_week=nothing, solver_log=true, solver_attr=Dict())
+        switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1, dispatch_week=nothing, solver_log=true, solver_attr=Dict(),
+        switch_results_db=0)
 
     if switch_dispatch isa PowerSectorDispatch
         return genesysmod_power_dispatch(switch_dispatch; solver=solver, year=year,
@@ -171,7 +172,7 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
             emissionScenario=emissionScenario, inputdir=inputdir, resultdir=resultdir,
             switch_raw_results=switch_raw_results, extr_str_results=extr_str_results,
             extr_str_dispatch=extr_str_dispatch, dispatch_week=dispatch_week,
-            solver_log=solver_log, solver_attr=solver_attr)
+            solver_log=solver_log, solver_attr=solver_attr, switch_results_db=switch_results_db)
     end
 
     starttime= Dates.now()
@@ -201,7 +202,7 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
     switch_LCOE_calc=switch_LCOE_calc,
     switch_dispatch=switch_dispatch, switch_reserve = switch_reserve,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
-    switch_iis=switch_iis,dispatch_week=dispatch_week);
+    switch_iis=switch_iis,dispatch_week=dispatch_week, switch_results_db=switch_results_db);
     Sets = case["Sets"]
     Params = case["Params"]
     Vars = case["Vars"]

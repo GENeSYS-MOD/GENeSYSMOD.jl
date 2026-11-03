@@ -50,11 +50,22 @@ end
 """
 PowerSectorDispatch - The dispatch covers only the power sector, for all regions and every hour
 of the year (port of `genesysmod_dispatch.gms`). The demand of the other sectors for power is
-taken from the investment run. `co2_price` (€/t) overrides the `EmissionsPenalty` of the
-`data_base_region`.
+taken from the investment run. Settings, named as in GAMS:
+- `co2_price` (M€/Mt) overrides the `EmissionsPenalty` of the `data_base_region`.
+- `priceQuantityCurves`: `"none"`, `"h2"` (extra demand of `priceQuantity_quantity` GW in every
+  region without the Transformation sector, with the power flows fixed to a baseline) or
+  `"transmission"` (`priceQuantity_quantity` GW imported to or exported from
+  `priceQuantity_region` every hour, per `priceQuantity_type` `"import"`/`"export"`).
+- `priceQuantity_use_base_file`: for `"h2"`, read the baseline flows from the base file of a
+  previous run if it exists.
 """
 Base.@kwdef struct PowerSectorDispatch <: AbstractDispatchType
     co2_price::Union{Nothing,Float64} = nothing
+    priceQuantityCurves::String = "none"
+    priceQuantity_region::String = "AT"
+    priceQuantity_quantity::Float64 = 0.0
+    priceQuantity_type::String = "export"
+    priceQuantity_use_base_file::Bool = true
 end
 
 """
