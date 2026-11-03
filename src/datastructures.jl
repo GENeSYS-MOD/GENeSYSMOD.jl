@@ -47,6 +47,15 @@ OneNodeStorage - The dispatch is conducted for the `considered_region` while the
 struct OneNodeStorage <: AbstractDispatchType
     considered_region::String
 end
+"""
+PowerSectorDispatch - The dispatch covers only the power sector, for all regions and every hour
+of the year (port of `genesysmod_dispatch.gms`). The demand of the other sectors for power is
+taken from the investment run. `co2_price` (€/t) overrides the `EmissionsPenalty` of the
+`data_base_region`.
+"""
+Base.@kwdef struct PowerSectorDispatch <: AbstractDispatchType
+    co2_price::Union{Nothing,Float64} = nothing
+end
 
 """
 AbstractInfeasibilityTechs - abstract type for switch_infeasibility_tech.
