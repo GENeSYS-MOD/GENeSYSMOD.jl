@@ -186,6 +186,7 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
 
     # technologies discharging the storages: their capacity is the power capacity of the storage
     TechnologyFromStorage = create_daa(in_data, "Par_TechnologyFromStorage", Sets.Technology, 𝓢, 𝓜, [y])
+    TechnologyToStorage = create_daa(in_data, "Par_TechnologyToStorage", Sets.Technology, 𝓢, 𝓜, [y])
     discharging = Dict(s => [t for t ∈ Sets.Technology if any(TechnologyFromStorage[t,s,m,y] > 0 for m ∈ 𝓜)] for s ∈ 𝓢)
     𝓣 = unique(vcat(𝓓, 𝓥, [storage[s].technology for s ∈ 𝓢 if storage[s].technology ∈ Sets.Technology],
         [t for s ∈ 𝓢 for t ∈ discharging[s]]))
@@ -252,6 +253,49 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
     dispatchable_capacity = Dict(g => TotalCapacityAnnual[y,g[2],g[1]] for g ∈ dispatchable)
     availability_factor = Dict(g => AvailabilityFactor[g[1],g[2],y] for g ∈ dispatchable)
     ramping = [g for g ∈ dispatchable if haskey(PSD_RAMPING_FACTOR, g[2])]
+    # minimum hourly output (NE2b)
+    min_activity = Dict(g => PSD_MIN_ACTIVITY[g[2]] * dispatchable_capacity[g] * availability_factor[g]
+        for g ∈ dispatchable if haskey(PSD_MIN_ACTIVITY, g[2]))
+
+    # hydro_energy_budget: energy of the reservoirs (GWh) over the dispatched hours, from their
+    # production in the investment run; the minimum output is lowered if it would exceed it
+    energy_budget = Dict{Tuple{String,String},Float64}()
+    if s_dispatch.hydro_energy_budget
+        production = create_daa(read_investment_result(run, "ProductionByTechnologyAnnual"), "", [y], 𝓓, ["Power"], 𝓡)
+        for g ∈ dispatchable
+            g[2] == "P_Hydro_Reservoir" || continue
+            energy_budget[g] = production[y,g[2],"Power",g[1]]*1000/3.6 * length(𝓗)/8760
+            if haskey(min_activity, g) && min_activity[g]*length(𝓗) > energy_budget[g]
+                @warn "Minimum output of $(g[2]) in $(g[1]) lowered to its energy budget."
+                min_activity[g] = energy_budget[g]/length(𝓗)
+            end
+        end
+    end
+
+    # chp_heat_coupling: minimum hourly output (GW) of the CHPs = power produced in the investment
+    # run in the modes that also produce heat, spread over the profile of that heat
+    chp_minimum = Dict{Tuple{String,String},Vector{Float64}}()
+    if s_dispatch.chp_heat_coupling
+        activity = create_daa(read_investment_result(run, "TotalAnnualTechnologyActivityByMode"), "", [y], 𝓓, 𝓜, 𝓡)
+        heat_series(f) = f ∈ ("Heat_District", "Heat_Buildings") ? "HEAT_LOW" : "HEAT_HIGH"
+        for g ∈ dispatchable
+            (r,d) = g
+            startswith(d, "CHP_") || continue
+            coupled = 0.0
+            series = nothing
+            for m ∈ 𝓜
+                heat = [f for f ∈ 𝓕 if startswith(f, "Heat_") && OutputActivityRatio[r,d,f,m,y] > 0]
+                (isempty(heat) || OutputActivityRatio[r,d,"Power",m,y] == 0) && continue
+                coupled += activity[y,d,m,r] * OutputActivityRatio[r,d,"Power",m,y]
+                series = heat_series(first(heat))
+            end
+            (coupled == 0 || isnothing(series)) && continue
+            profile = hour_series(series, r)
+            sum(profile) == 0 && continue
+            chp_minimum[g] = min.(coupled*1000/3.6 .* profile ./ sum(profile),
+                dispatchable_capacity[g]*availability_factor[g])
+        end
+    end
 
     # variable generators with a capacity; capacity factor = hourly series * availability factor
     variable = [(r,v) for r ∈ 𝓡 for v ∈ 𝓥 if TotalCapacityAnnual[y,v,r] != 0]
@@ -268,6 +312,20 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
     arcs = collect(keys(transmission_capacity))
     sort!(arcs)
 
+    # transmission_costs_and_losses: as in the investment model, the importer pays
+    # TradeCostFactor*TradeRoute (here in €/MWh) and the exporter the losses
+    transmission_costs = Dict(a => 0.0 for a ∈ arcs)
+    transmission_losses = Dict(a => 0.0 for a ∈ arcs)
+    if s_dispatch.transmission_costs_and_losses
+        TradeRoute = create_daa(in_data, "Par_TradeRoute", 𝓡, 𝓡, ["Power"])
+        TradeCostFactor = create_daa(in_data, "Par_TradeCostFactor", ["Power"], [y])
+        for (r,rr) ∈ arcs
+            # arc (r,rr) seen from rr: positive flows are imports of rr from r
+            transmission_costs[(r,rr)] = TradeCostFactor["Power",y]*TradeRoute[rr,r,"Power"]*3.6
+            transmission_losses[(r,rr)] = POWER_TRADE_LOSS_FACTOR*TradeRoute[rr,r,"Power"]
+        end
+    end
+
     #
     # ####### Storages #############
     #
@@ -278,6 +336,15 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
     storages = [(r,s) for r ∈ 𝓡 for s ∈ 𝓢 if storage_capacity_p[r,s] != 0 && storage_capacity_e[r,s] != 0]
     storage_efficiency = Dict(s => (storage[s].technology ∈ 𝓣 ?
         OutputActivityRatio[dbr, storage[s].technology, "Power", 2, y] : 0.0) for s ∈ 𝓢)
+    # storage_from_investment: charge and discharge efficiencies of the investment model
+    storage_efficiency_in = Dict(s => maximum(TechnologyToStorage[t,s,m,y] for t ∈ Sets.Technology for m ∈ 𝓜) for s ∈ 𝓢)
+    storage_efficiency_out = Dict(s => maximum(TechnologyFromStorage[t,s,m,y] for t ∈ Sets.Technology for m ∈ 𝓜) for s ∈ 𝓢)
+    if s_dispatch.storage_from_investment
+        for s ∈ 𝓢
+            (storage_efficiency_in[s] > 0 && storage_efficiency_out[s] > 0) ||
+                error("No TechnologyToStorage/TechnologyFromStorage efficiency for $(s) in $(y).")
+        end
+    end
 
     # start level (GWh): level of the investment run at the start of the dispatched period, i.e.
     # at its last timeslice before the first hour, or at the start of the year
@@ -310,12 +377,15 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
     return (year=y, model_region=model_region, emissionPathway=emissionPathway,
         emissionScenario=emissionScenario, regions=𝓡, hours=𝓗, sectors=[se for (se, _) ∈ PSD_SECTOR_LOAD_SERIES if se ∈ 𝓢𝓮],
         dispatchable=dispatchable, dispatchable_capacity=dispatchable_capacity,
-        availability_factor=availability_factor, ramping=ramping, variable=variable,
+        availability_factor=availability_factor, ramping=ramping, min_activity=min_activity,
+        energy_budget=energy_budget, chp_minimum=chp_minimum, variable=variable,
         variable_capacity=variable_capacity, capacity_factor=capacity_factor,
         generation_costs=generation_costs, variable_costs=variable_costs, co2_price=co2_price,
-        arcs=arcs, transmission_capacity=transmission_capacity, storages=storages,
+        arcs=arcs, transmission_capacity=transmission_capacity,
+        transmission_costs=transmission_costs, transmission_losses=transmission_losses, storages=storages,
         storage_capacity_p=storage_capacity_p, storage_capacity_e=storage_capacity_e,
-        storage_efficiency=storage_efficiency, storage_losses=Dict(s => storage[s].losses for s ∈ 𝓢),
+        storage_efficiency=storage_efficiency, storage_efficiency_in=storage_efficiency_in,
+        storage_efficiency_out=storage_efficiency_out, storage_losses=Dict(s => storage[s].losses for s ∈ 𝓢),
         storage_startlevel=storage_startlevel, sector_load_curve=sector_load_curve,
         resourcecosts=ResourceCosts)
 end
@@ -365,19 +435,30 @@ function power_dispatch_model(p, demand, s_dispatch::PowerSectorDispatch; fixed_
     @variable(model, InfeasibleGeneration[𝓡, 𝓗] >= 0)
     @variable(model, InfeasibleGeneration_neg[𝓡, 𝓗] >= 0)
 
-    # NE0_Obj; the eps-weighted terms (storage output, curtailment, absolute flows) cost nothing
+    # NE0_Obj; the eps-weighted terms (storage output, curtailment, absolute flows) cost nothing,
+    # the import costs are 0 unless transmission_costs_and_losses is set
     @objective(model, MOI.MIN_SENSE,
         sum(DispatchableGeneration[g,h] * p.generation_costs[g] for g ∈ p.dispatchable for h ∈ 𝓗; init=0.0)
+        + sum(PowerFlow_positive[a,h] * p.transmission_costs[a] for a ∈ arcs for h ∈ 𝓗 if p.transmission_costs[a] != 0; init=0.0)
         + PSD_INFEASIBILITY_PENALTY * sum(InfeasibleGeneration[r,h] + InfeasibleGeneration_neg[r,h] for r ∈ 𝓡 for h ∈ 𝓗))
 
     for g ∈ p.dispatchable, h ∈ 𝓗
         (r,d) = g
         @constraint(model, DispatchableGeneration[g,h] <= p.dispatchable_capacity[g]*p.availability_factor[g],
             base_name="NE2a_DispGeneration1|$(r)|$(d)|$(h)")
-        if haskey(PSD_MIN_ACTIVITY, d)
-            @constraint(model, DispatchableGeneration[g,h] >= PSD_MIN_ACTIVITY[d]*p.dispatchable_capacity[g]*p.availability_factor[g],
+        if haskey(p.min_activity, g)
+            @constraint(model, DispatchableGeneration[g,h] >= p.min_activity[g],
                 base_name="NE2b_DispGenerationMinActivity|$(r)|$(d)|$(h)")
         end
+        if haskey(p.chp_minimum, g)
+            @constraint(model, DispatchableGeneration[g,h] >= p.chp_minimum[g][h],
+                base_name="Add_CHPHeatCoupling|$(r)|$(d)|$(h)")
+        end
+    end
+
+    for (g, budget) ∈ p.energy_budget
+        @constraint(model, sum(DispatchableGeneration[g,h] for h ∈ 𝓗) <= budget,
+            base_name="Add_HydroEnergyBudget|$(g[1])|$(g[2])")
     end
 
     for g ∈ p.variable, h ∈ 𝓗
@@ -390,22 +471,34 @@ function power_dispatch_model(p, demand, s_dispatch::PowerSectorDispatch; fixed_
         end
     end
 
+    investment_storage = s_dispatch.storage_from_investment
     for u ∈ p.storages, h ∈ 𝓗
         (r,s) = u
-        eff = p.storage_efficiency[s]
-        # the level before the first hour is the start level in NE3 but 0 in NE5a, as in GAMS
+        # GAMS splits the round-trip efficiency in two; storage_from_investment uses the charge
+        # and discharge efficiencies of the investment model
+        eff_in = investment_storage ? p.storage_efficiency_in[s] : (1+p.storage_efficiency[s])/2
+        eff_out = investment_storage ? p.storage_efficiency_out[s] : (1+p.storage_efficiency[s])/2
+        # the level before the first hour is the start level in NE3 but 0 in NE5a in GAMS;
+        # storage_from_investment uses the start level in both
         previous = h == first(𝓗) ? nothing : Storage_SOC[u,h-1]
+        previous_soc = isnothing(previous) ? (investment_storage ? p.storage_startlevel[u] : 0.0) : previous
         @constraint(model, (isnothing(previous) ? p.storage_startlevel[u] : previous*(1-p.storage_losses[s]))
-            + Storage_In[u,h]*(1+eff)/2 - Storage_Out[u,h]/(1+eff)*2 == Storage_SOC[u,h],
+            + Storage_In[u,h]*eff_in - Storage_Out[u,h]/eff_out == Storage_SOC[u,h],
             base_name="NE3_StorageSOC|$(r)|$(s)|$(h)")
         @constraint(model, Storage_In[u,h] <= p.storage_capacity_p[u],
             base_name="NE4a_StorageST_IN_p|$(r)|$(s)|$(h)")
         @constraint(model, Storage_Out[u,h] <= p.storage_capacity_p[u],
             base_name="NE4b_StorageST_OUT_p|$(r)|$(s)|$(h)")
-        @constraint(model, Storage_Out[u,h] <= (isnothing(previous) ? 0 : previous),
+        @constraint(model, Storage_Out[u,h] <= previous_soc,
             base_name="NE5a_StorageST_OUT_soc|$(r)|$(s)|$(h)")
-        @constraint(model, Storage_In[u,h] <= p.storage_capacity_e[u] - (isnothing(previous) ? 0 : previous),
+        @constraint(model, Storage_In[u,h] <= p.storage_capacity_e[u] - previous_soc,
             base_name="NE5a_StorageST_IN_soc|$(r)|$(s)|$(h)")
+    end
+    if investment_storage
+        for u ∈ p.storages
+            @constraint(model, Storage_SOC[u,last(𝓗)] >= p.storage_startlevel[u],
+                base_name="Add_StorageEndLevel|$(u[1])|$(u[2])")
+        end
     end
 
     for g ∈ p.ramping, h ∈ 𝓗
@@ -465,13 +558,22 @@ function power_dispatch_model(p, demand, s_dispatch::PowerSectorDispatch; fixed_
                 + InfeasibleGeneration[r,h]
                 + sum(Storage_Out[u,h] for u ∈ units; init=0)
                 - sum(Storage_In[u,h] for u ∈ units; init=0)
-                + sum(PowerFlow[a,h] for a ∈ inflows[r]; init=0)
+                + sum(_power_dispatch_net_import(model, p, a, h) for a ∈ inflows[r]; init=0)
                 == demand[r][h] + Curtailment[r,h],
                 base_name="NEB1_EnergyBalance|$(r)|$(h)")
         end
     end
 
     return model
+end
+
+"""
+Net import over arc `a` = (rr,r) into r: PowerFlow as in GAMS, or with losses the imports minus
+the exports increased by the losses, which the exporting region pays as in the investment model.
+"""
+function _power_dispatch_net_import(model, p, a, h)
+    p.transmission_losses[a] == 0 && return model[:PowerFlow][a,h]
+    return model[:PowerFlow_positive][a,h] - model[:PowerFlow_negative][a,h]*(1+p.transmission_losses[a])
 end
 
 function _power_dispatch_baseline_file(p, dispatch_resdir)
@@ -621,7 +723,7 @@ function genesysmod_power_dispatch_results(model, p, demand, s_dispatch, dispatc
         push!(output, ("cur", r, "cur", h, -value(model[:Curtailment][r,h])))
         push!(output, ("inf", r, "inf", h, value(model[:InfeasibleGeneration][r,h])))
         push!(output, ("flow", r, "flow", h,
-            sum(value(model[:PowerFlow][a,h]) for a ∈ p.arcs if a[2] == r; init=0.0)))
+            sum(value(_power_dispatch_net_import(model, p, a, h)) for a ∈ p.arcs if a[2] == r; init=0.0)))
     end
     push!(tables, "dispatch" => output[output.Value .!= 0, :])
 

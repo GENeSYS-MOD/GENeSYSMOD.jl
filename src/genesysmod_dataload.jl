@@ -757,11 +757,14 @@ function get_aggregate_params(Params_Full, Sets, Sets_full)
 return Params
 end
 
+# losses of power trade per unit of TradeRoute (also used by the PowerSectorDispatch)
+const POWER_TRADE_LOSS_FACTOR = 0.00003
+
 function update_trade_params!(Params, Sets)
     # setting the following to0 should not be necessary as they should already be at 0.
 #=     Params.TradeCapacity[:,"World",:,:] .= 0
     Params.TradeCapacity["World",:,:,:] .= 0 =#
-    Params.TradeLossFactor["Power",:] .= 0.00003
+    Params.TradeLossFactor["Power",:] .= POWER_TRADE_LOSS_FACTOR
 #=     Params.TradeRoute[:,"World",:,:] .= 0
     Params.TradeRoute["World",:,:,:] .= 0
     Params.GrowthRateTradeCapacity[:,"World",:,:] .= 0

@@ -26,6 +26,7 @@ makedocs(
         "Manual" => Any[
             "Quick Start" => "manual/quick-start.md",
             "Example" => "manual/simple-example.md",
+            "Dispatch runs" => "manual/dispatch.md",
             "Release notes" => "manual/NEWS.md",
         ],
         "Library" => Any[

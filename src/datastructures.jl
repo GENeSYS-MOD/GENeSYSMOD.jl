@@ -30,19 +30,27 @@ NoDispatch - No dispatch to be run. The type is used for investment runs.
 """
 struct NoDispatch <: AbstractDispatchType end
 """
-OneNodeSimple - The dispatch is conducted for the `considered_region` in isolation from bordering regions.
+OneNodeSimple - The dispatch is conducted for the `considered_region` in isolation from bordering
+regions, with all sectors and the capacities of the investment run. Simplest and fastest; suited
+to study the self-sufficiency of a region, but overstates its flexibility needs if it relies on
+trade. See the manual page on dispatch runs.
 """
 struct OneNodeSimple <: AbstractDispatchType
     considered_region::String
 end
 """
-TwoNodes - The dispatch is conducted for the `considered_region` and another dummy region consisting of an aggregation of the other regions.
+TwoNodes - The dispatch is conducted for the `considered_region` and another dummy region "Rest"
+consisting of an aggregation of the other regions, with all sectors and the capacities of the
+investment run. Captures trade simply; the rest of the system acts as a copper plate.
 """
 struct TwoNodes <: AbstractDispatchType
     considered_region::String
 end
 """
-OneNodeStorage - The dispatch is conducted for the `considered_region` while the interaction with the rest of the system is modeled as storages.
+OneNodeStorage - The dispatch is conducted for the `considered_region` while the interaction with
+the rest of the system is modeled as storages (one per tradable fuel, limited by the trade
+capacity, with the annual net trade of the investment run). Keeps the annual trade of the
+investment run while its timing adapts; the neighbours are a flexible buffer.
 """
 struct OneNodeStorage <: AbstractDispatchType
     considered_region::String
@@ -58,6 +66,17 @@ taken from the investment run. Settings, named as in GAMS:
   `priceQuantity_region` every hour, per `priceQuantity_type` `"import"`/`"export"`).
 - `priceQuantity_use_base_file`: for `"h2"`, read the baseline flows from the base file of a
   previous run if it exists.
+Improvements over the GAMS dispatch, off by default so that the GAMS formulation is kept:
+- `hydro_energy_budget`: reservoir hydro produces at most its production in the investment run
+  (prorated to the dispatched hours) instead of being limited by its capacity only.
+- `chp_heat_coupling`: CHPs produce at least the power tied to their heat production in the
+  investment run (modes producing both), spread over the heat profile.
+- `storage_from_investment`: charge/discharge efficiencies from `TechnologyToStorage` /
+  `TechnologyFromStorage` (GAMS uses the output ratio of the discharging technology, 1 in the
+  current data), the start level available in the first hour, and the storages ending at least
+  at their start level.
+- `transmission_costs_and_losses`: power trade costs and losses as in the investment model
+  (`TradeCostFactor` and the loss factor times `TradeRoute`).
 """
 Base.@kwdef struct PowerSectorDispatch <: AbstractDispatchType
     co2_price::Union{Nothing,Float64} = nothing
@@ -66,6 +85,10 @@ Base.@kwdef struct PowerSectorDispatch <: AbstractDispatchType
     priceQuantity_quantity::Float64 = 0.0
     priceQuantity_type::String = "export"
     priceQuantity_use_base_file::Bool = true
+    hydro_energy_budget::Bool = false
+    chp_heat_coupling::Bool = false
+    storage_from_investment::Bool = false
+    transmission_costs_and_losses::Bool = false
 end
 
 """

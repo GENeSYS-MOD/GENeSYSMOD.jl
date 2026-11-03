@@ -12,7 +12,10 @@ Release Notes
   Differences to GAMS: the storage power and energy capacities and the start level come from
   the investment run (GAMS: power × fixed hours × 8760, start level /10), and the CO2 costs
   are converted to €/MWh like the fuel costs (GAMS leaves them in M€/PJ).
+  Optional improvements over the GAMS formulation (off by default): `hydro_energy_budget`,
+  `chp_heat_coupling`, `storage_from_investment` and `transmission_costs_and_losses`.
 - `genesysmod_dispatch` takes `switch_results_db`, for all dispatch types.
+- New manual page "Dispatch runs" describing the four dispatch types and when to use them.
 - The fuel costs used by that dispatch come from the duals of the energy balances (EB2
   weighted by YearSplit, EB3 for time-independent fuels), undiscounted to the model year.
   Every investment run now writes them (`ResourceCosts_*.csv`) together with the availability
