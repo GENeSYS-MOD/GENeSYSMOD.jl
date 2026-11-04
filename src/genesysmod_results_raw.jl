@@ -141,7 +141,7 @@ balances (EB2) are weighted with YearSplit, the time-independent fuels use their
 balance (EB3). The duals are discounted to the start year like the objective, so they are
 undiscounted back to the model year.
 """
-function resourcecosts_from_duals(model, Sets, Params, Settings, Switch)
+function undiscounted_resourcecosts_from_duals(model, Sets, Params, Settings, Switch)
     𝓡 = Sets.Region_full
     𝓕 = Sets.Fuel
     𝓨 = Sets.Year
@@ -175,7 +175,7 @@ the tables also go to the database when `switch_results_db` is on.
 function write_dispatch_inputs(model, Sets, Params, Settings, Switch, extr_str)
     tables = Pair{String,DataFrame}[]
     if has_duals(model)
-        resourcecosts = resourcecosts_from_duals(model, Sets, Params, Settings, Switch)
+        resourcecosts = undiscounted_resourcecosts_from_duals(model, Sets, Params, Settings, Switch)
         df = DataFrame(JuMP.Containers.rowtable(identity, resourcecosts; header=[:Region, :Fuel, :Year, :Value]))
         push!(tables, "ResourceCosts" => df[df.Value .!= 0, :])
     else

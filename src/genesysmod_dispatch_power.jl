@@ -689,7 +689,9 @@ function genesysmod_power_dispatch(s_dispatch::PowerSectorDispatch; solver, year
 
     if feasible
         suffix = "$(year)_$(model_region)_$(emissionPathway)_$(emissionScenario)_$(extr_str_dispatch)"
-        if s_dispatch.priceQuantity_quantity != 0
+        if s_dispatch.priceQuantityCurves == "h2" && s_dispatch.priceQuantity_quantity != 0
+            suffix *= "_h2_$(s_dispatch.priceQuantity_quantity)"
+        elseif s_dispatch.priceQuantityCurves == "transmission" && s_dispatch.priceQuantity_quantity != 0
             suffix *= "_$(s_dispatch.priceQuantity_region)_$(s_dispatch.priceQuantity_type)$(s_dispatch.priceQuantity_quantity)"
         end
         genesysmod_power_dispatch_results(model, p, power_dispatch_demand(p, s_dispatch), s_dispatch,
