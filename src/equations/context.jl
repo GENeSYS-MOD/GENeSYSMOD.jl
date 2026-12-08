@@ -7,7 +7,7 @@ block function (`add_*!`), in place of the eight positional arguments each block
 The type is fully parametric so that block functions specialise on the concrete types of its
 fields (no dynamic dispatch inside the loops that build constraints).
 """
-struct ModelContext{SE,P,V,ES,ST,SW,MA,SR,PF,RF}
+struct ModelContext{SE,P,V,ES,ST,SW,MA,SR,PF,RF,O}
     model::JuMP.Model
     Sets::SE
     Params::P
@@ -19,6 +19,7 @@ struct ModelContext{SE,P,V,ES,ST,SW,MA,SR,PF,RF}
     storage_ratio::SR          # OneNodeStorage dispatch: trade storage ratio (0 otherwise)
     Params_full::PF            # TwoNodes dispatch: parameters of all regions (nothing otherwise)
     Region_Full::RF            # TwoNodes dispatch: all regions (nothing otherwise)
+    opts::O                    # the model options as types (model_options(Switch))
     considered_duals::Vector{String}   # names of the rows whose duals are kept (EB2)
 end
 

@@ -3,7 +3,7 @@ Internal function used in the run process to define the model constraints.
 """
 function genesysmod_equ(model,Sets,Params, Vars,Emp_Sets,Settings,Switch, Maps; storage_ratio=0, Params_full=nothing, Region_Full=nothing)
   ctx = ModelContext(model, Sets, Params, Vars, Emp_Sets, Settings, Switch, Maps,
-    storage_ratio, Params_full, Region_Full, String[])
+    storage_ratio, Params_full, Region_Full, model_options(Switch), String[])
 
   # The order matters: later blocks read bound states that earlier blocks set (the capacity
   # snapshot after CA1/CA2, the ACC2 fixes read by AAC1), and add_peaking! updates

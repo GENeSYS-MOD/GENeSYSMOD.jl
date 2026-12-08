@@ -77,7 +77,17 @@ function add_emissions!(ctx::ModelContext, d, cs)
   print("Cstr: Em. Acc. 3 : ",Dates.now()-start,"\n")
   start=Dates.now()
 
-  if Switch.switch_weighted_emissions == 1
+  add_model_period_emissions!(ctx.opts.emissions, ctx)
+  print("Cstr: Em. Acc. 4 : ",Dates.now()-start,"\n")
+
+  return nothing
+end
+
+"""
+E7, E7a, E7b: model-period emissions from emissions averaged over consecutive model years (`WeightedEmissions`).
+"""
+function add_model_period_emissions!(::WeightedEmissions, ctx::ModelContext)
+  @unpack_model ctx
     for e ∈ 𝓔 for r ∈ 𝓡
       @constraint(model,
       sum(Vars.WeightedAnnualEmissions[𝓨[i],e,r]*(𝓨[i+1]-𝓨[i]) for i ∈ eachindex(𝓨)[1:end-1] if 𝓨[i+1]-𝓨[i] > 0) +  Vars.WeightedAnnualEmissions[𝓨[end],e,r] == Vars.ModelPeriodEmissions[r,e]- Params.ModelPeriodExogenousEmission[r,e],
@@ -92,15 +102,19 @@ function add_emissions!(ctx::ModelContext, d, cs)
         base_name="E7a_WeightedEmissions|$(𝓨[i])|$(e)|$(r)")
       end
     end end
-  else
+  return nothing
+end
+
+"""
+E7: model-period emissions as the annual emissions times the year gaps (`UnweightedEmissions`).
+"""
+function add_model_period_emissions!(::UnweightedEmissions, ctx::ModelContext)
+  @unpack_model ctx
     for e ∈ 𝓔 for r ∈ 𝓡
       @constraint(model, sum( Vars.AnnualEmissions[𝓨[ind],e,r]*(𝓨[ind+1]-𝓨[ind]) for ind ∈ 1:(length(𝓨)-1) if 𝓨[ind+1]-𝓨[ind]>0)
       +  Vars.AnnualEmissions[𝓨[end],e,r] == Vars.ModelPeriodEmissions[r,e]- Params.ModelPeriodExogenousEmission[r,e],
       base_name="E7_ModelPeriodEmissionsAccounting|$(e)|$(r)")
     end end
-  end
-  print("Cstr: Em. Acc. 4 : ",Dates.now()-start,"\n")
-
   return nothing
 end
 

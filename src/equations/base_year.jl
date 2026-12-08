@@ -1,14 +1,16 @@
 # Constraint blocks moved verbatim from genesysmod_equ.jl (see genesysmod_equ for the order).
 
 """
-BYB1, BYB2: base-year production bounds (switch_base_year_bounds = 1).
+BYB1, BYB2: base-year production bounds, selected by the base-year option: strict
+(`BaseYearBounds`) or with penalised slack (`SoftBaseYearBounds`); none otherwise.
 """
-function add_base_year_bounds!(ctx::ModelContext, d, cs)
+add_base_year_bounds!(ctx::ModelContext, d, cs) = add_base_year_bounds!(ctx.opts.base_year_bounds, ctx, d, cs)
+add_base_year_bounds!(::Union{NoBaseYearBounds,DebugSlackOnly}, ::ModelContext, _, _) = nothing
+function add_base_year_bounds!(::Union{BaseYearBounds,SoftBaseYearBounds}, ctx::ModelContext, d, cs)
   @unpack_model ctx
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
   (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
-  if Switch.switch_base_year_bounds == 1
 
    ############### General BaseYear Limits && trajectories #############
    start=Dates.now()
@@ -30,7 +32,6 @@ function add_base_year_bounds!(ctx::ModelContext, d, cs)
         end
     end end end
     print("Cstr: Baseyear : ",Dates.now()-start,"\n")
-  end
 
   return nothing
 end

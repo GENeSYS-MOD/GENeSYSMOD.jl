@@ -1,14 +1,15 @@
 # Constraint blocks moved verbatim from genesysmod_equ.jl (see genesysmod_equ for the order).
 
 """
-R1-R3, MRC1, RC1, RC2: ramping (switch_ramping = 1).
+R1-R3, MRC1, RC1, RC2: ramping, selected by the ramping option (`Ramping` / `NoRamping`).
 """
-function add_ramping!(ctx::ModelContext, d, cs)
+add_ramping!(ctx::ModelContext, d, cs) = add_ramping!(ctx.opts.ramping, ctx, d, cs)
+add_ramping!(::NoRamping, ::ModelContext, _, _) = nothing
+function add_ramping!(::Ramping, ctx::ModelContext, d, cs)
   @unpack_model ctx
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
   (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
-  if Switch.switch_ramping == 1
 
     ############### Ramping #############
     start=Dates.now()
@@ -66,7 +67,6 @@ function add_ramping!(ctx::ModelContext, d, cs)
     end end end
 
   print("Cstr: Ramping : ",Dates.now()-start,"\n")
-  end
 
   return nothing
 end

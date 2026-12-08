@@ -1,16 +1,22 @@
 # Constraint blocks moved verbatim from genesysmod_equ.jl (see genesysmod_equ for the order).
 
 """
-PC1-PC4: peaking capacity (switch_peaking_capacity = 1). Updates Params.PeakingSlack.
+PC1-PC4: peaking capacity, selected by the peaking option (`Peaking` / `NoPeaking`).
+`Peaking` updates Params.PeakingSlack.
 """
 function add_peaking!(ctx::ModelContext, d, cs)
+  ######### Peaking Equations #############
+  start=Dates.now()
+  add_peaking!(ctx.opts.peaking, ctx, d, cs)
+  print("Cstr: Peaking : ",Dates.now()-start,"\n")
+  return nothing
+end
+add_peaking!(::NoPeaking, ::ModelContext, _, _) = nothing
+function add_peaking!(::Peaking, ctx::ModelContext, d, cs)
   @unpack_model ctx
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
   (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
-  ######### Peaking Equations #############
-  start=Dates.now()
-  if Switch.switch_peaking_capacity == 1
     GWh_to_PJ = 0.0036
     # apply region-specific peaking slack additions set by scenario data (no-op if none)
     for r ∈ 𝓡, y ∈ 𝓨
@@ -70,8 +76,6 @@ function add_peaking!(ctx::ModelContext, d, cs)
         end
       end
     end end
-  end
-  print("Cstr: Peaking : ",Dates.now()-start,"\n")
 
   return nothing
 end

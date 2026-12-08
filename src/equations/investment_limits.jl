@@ -1,16 +1,20 @@
 # Constraint blocks moved verbatim from genesysmod_equ.jl (see genesysmod_equ for the order).
 
 """
-SC1-SC5 (investment smoothing, phase-in/out) and the CCS limits (CCS1, CCS2); investment runs only.
+SC1-SC5 (investment smoothing, phase-in/out) and the CCS limits (CCS1, CCS2), each selected by
+the dispatch type and its option: only investment runs (`NoDispatch`) get them, with `InvestLimit` and `WithCCS` respectively.
 """
 function add_investment_limits_and_ccs!(ctx::ModelContext, d, cs)
-  @unpack_model ctx
-  (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
-     fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
-  (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
   ############### Investment & Capacity Limits / Smoothing Constraints #############
-  if Switch.switch_dispatch isa NoDispatch
-    if Switch.switch_investLimit == 1
+  add_investment_limits!(ctx.Switch.switch_dispatch, ctx.opts.invest_limit, ctx)
+  ############## CCS-specific constraints #############
+  add_ccs_limits!(ctx.Switch.switch_dispatch, ctx.opts.ccs, ctx)
+  return nothing
+end
+
+add_investment_limits!(::AbstractDispatchType, ::AbstractInvestLimit, ::ModelContext) = nothing
+function add_investment_limits!(::NoDispatch, ::InvestLimit, ctx::ModelContext)
+  @unpack_model ctx
       for i ∈ eachindex(𝓨)
         if 𝓨[i] > Switch.StartYear
           @constraint(model,
@@ -77,10 +81,12 @@ function add_investment_limits_and_ccs!(ctx::ModelContext, d, cs)
           end
         end
       end
-    end
+  return nothing
+end
 
-    ############## CCS-specific constraints #############
-    if Switch.switch_ccs == 1
+add_ccs_limits!(::AbstractDispatchType, ::AbstractCCSOption, ::ModelContext) = nothing
+function add_ccs_limits!(::NoDispatch, ::WithCCS, ctx::ModelContext)
+  @unpack_model ctx
       for r ∈ 𝓡
         for i ∈ 2:length(𝓨) for f ∈ setdiff(𝓕,["DAC_Dummy"])
           techs=[x for (x,y) ∈ Maps.Set_Tech_FuelOut if y == f]
@@ -96,9 +102,5 @@ function add_investment_limits_and_ccs!(ctx::ModelContext, d, cs)
           base_name="CCS2_MaximumCCStorageLimit|$(r)")
         end
       end
-    end
-
-  end
-
   return nothing
 end

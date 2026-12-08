@@ -76,31 +76,7 @@ function add_capacity_factor_activity!(ctx::ModelContext, d, cs)
   (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
 
   start=Dates.now()
-  if Switch.switch_intertemporal == 1
-    for r ∈ 𝓡 for l ∈ 𝓛 for t ∈ 𝓣 for y ∈ 𝓨
-      if Params.CapacityFactor[r,t,l,y] > 0 && Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0 && Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0
-        @constraint(model,
-        sum(Vars.RateOfActivity[y,l,t,m,r] for m ∈ Maps.Tech_MO[t]) == Vars.TotalActivityPerYear[r,l,t,y] - Vars.DispatchDummy[r,l,t,y]*Params.Tags.TagDispatchableTechnology[t]- Vars.CurtailedCapacity[r,l,t,y]*Params.CapacityToActivityUnit[t],
-        base_name="CA3a_RateOfTotalActivity_Intertemporal|$(r)|$(l)|$(t)|$(y)")
-      end
-      if (sum(Params.CapacityFactor[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || Params.CapacityFactor[r,t,l,Switch.StartYear] > 0) && Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0 && Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0
-        @constraint(model,
-        Vars.TotalActivityPerYear[r,l,t,y] == sum(Vars.NewCapacity[yy,t,r] * Params.CapacityFactor[r,t,l,yy] * Params.CapacityToActivityUnit[t] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0)+(Params.ResidualCapacity[r,t,y]*Params.CapacityFactor[r,t,l,Switch.StartYear] * Params.CapacityToActivityUnit[t]),
-        base_name="CA4_TotalActivityPerYear_Intertemporal|$(r)|$(l)|$(t)|$(y)")
-      end
-    end end end end
-  else
-    for y ∈ 𝓨, t ∈ 𝓣, r ∈ 𝓡, l ∈ 𝓛
-      if (Params.CapacityFactor[r,t,l,y] > 0) &&
-        (Params.AvailabilityFactor[r,t,y] > 0) &&
-        (Params.TotalAnnualMaxCapacity[r,t,y] > 0) &&
-        (Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0)
-          @constraint(model,
-          sum(Vars.RateOfActivity[y,l,t,m,r] for m ∈ Maps.Tech_MO[t]) == Vars.TotalCapacityAnnual[y,t,r] * Params.CapacityFactor[r,t,l,y] * Params.CapacityToActivityUnit[t] - Vars.DispatchDummy[r,l,t,y] * Params.Tags.TagDispatchableTechnology[t] - Vars.CurtailedCapacity[r,l,t,y] * Params.CapacityToActivityUnit[t],
-          base_name="CA3b_RateOfTotalActivity|$(r)|$(l)|$(t)|$(y)")
-      end
-    end
-  end
+  add_activity_capacity_link!(ctx.opts.activity, ctx, d, cs)
 
   for y ∈ 𝓨 for t ∈ 𝓣 for  r ∈ 𝓡
     if CanBuildTechnology[y,t,r] > 0
@@ -115,6 +91,44 @@ function add_capacity_factor_activity!(ctx::ModelContext, d, cs)
   end end end
   print("Cstr: Cap Adequacy A3 : ",Dates.now()-start,"\n")
 
+  return nothing
+end
+
+"""
+CA3a + CA4: activity linked to the capacity factors of the vintage years (`IntertemporalActivity`).
+"""
+function add_activity_capacity_link!(::IntertemporalActivity, ctx::ModelContext, d, cs)
+  @unpack_model ctx
+    for r ∈ 𝓡 for l ∈ 𝓛 for t ∈ 𝓣 for y ∈ 𝓨
+      if Params.CapacityFactor[r,t,l,y] > 0 && Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0 && Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0
+        @constraint(model,
+        sum(Vars.RateOfActivity[y,l,t,m,r] for m ∈ Maps.Tech_MO[t]) == Vars.TotalActivityPerYear[r,l,t,y] - Vars.DispatchDummy[r,l,t,y]*Params.Tags.TagDispatchableTechnology[t]- Vars.CurtailedCapacity[r,l,t,y]*Params.CapacityToActivityUnit[t],
+        base_name="CA3a_RateOfTotalActivity_Intertemporal|$(r)|$(l)|$(t)|$(y)")
+      end
+      if (sum(Params.CapacityFactor[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || Params.CapacityFactor[r,t,l,Switch.StartYear] > 0) && Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0 && Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0
+        @constraint(model,
+        Vars.TotalActivityPerYear[r,l,t,y] == sum(Vars.NewCapacity[yy,t,r] * Params.CapacityFactor[r,t,l,yy] * Params.CapacityToActivityUnit[t] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0)+(Params.ResidualCapacity[r,t,y]*Params.CapacityFactor[r,t,l,Switch.StartYear] * Params.CapacityToActivityUnit[t]),
+        base_name="CA4_TotalActivityPerYear_Intertemporal|$(r)|$(l)|$(t)|$(y)")
+      end
+    end end end end
+  return nothing
+end
+
+"""
+CA3b: activity limited by this year's capacity and capacity factor (`PerTimesliceActivity`).
+"""
+function add_activity_capacity_link!(::PerTimesliceActivity, ctx::ModelContext, d, cs)
+  @unpack_model ctx
+    for y ∈ 𝓨, t ∈ 𝓣, r ∈ 𝓡, l ∈ 𝓛
+      if (Params.CapacityFactor[r,t,l,y] > 0) &&
+        (Params.AvailabilityFactor[r,t,y] > 0) &&
+        (Params.TotalAnnualMaxCapacity[r,t,y] > 0) &&
+        (Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0)
+          @constraint(model,
+          sum(Vars.RateOfActivity[y,l,t,m,r] for m ∈ Maps.Tech_MO[t]) == Vars.TotalCapacityAnnual[y,t,r] * Params.CapacityFactor[r,t,l,y] * Params.CapacityToActivityUnit[t] - Vars.DispatchDummy[r,l,t,y] * Params.Tags.TagDispatchableTechnology[t] - Vars.CurtailedCapacity[r,l,t,y] * Params.CapacityToActivityUnit[t],
+          base_name="CA3b_RateOfTotalActivity|$(r)|$(l)|$(t)|$(y)")
+      end
+    end
   return nothing
 end
 

@@ -129,20 +129,7 @@ function add_pipeline_accounting!(ctx::ModelContext, d, cs)
   set_regions = unique([(y,z) for (x,y,z) ∈ Maps.Set_Fuel_Regions if x in intersect(𝓕,Params.Tags.TagFuelToSubsets["GasFuels"])])
   for y ∈ 𝓨 for l ∈ 𝓛 for (r,rr) ∈ set_regions
     fuels= [x for (x,y,z) ∈ Maps.Set_Fuel_Regions if (y == r) && (z == rr) && (x in intersect(𝓕,Params.Tags.TagFuelToSubsets["GasFuels"]))]
-    if Switch.switch_hydrogen_blending_share == 0
-        @constraint(model, sum(Vars.Import[y,l,f,rr,r] for f ∈ setdiff(fuels,["H2_Blend"])) <= Vars.TotalTradeCapacity[y,"Gas_Natural",r,rr]*Params.YearSplit[l,y],
-        base_name="TrPA1a_TradeCapacityPipelineAccounting|$(y)|$(l)|$(r)|$(rr)")
-
-    elseif (Switch.switch_hydrogen_blending_share < 1) && (Switch.switch_hydrogen_blending_share > 0)
-        dedicated_h2 = Switch.switch_hydrogen_blending_share
-        @constraint(model, sum(Vars.Import[y,l,f,rr,r] for f ∈ fuels if f != "H2_Blend") + Vars.Import[y,l,"H2_Blend",rr,r]*(11.4/3.0) <= Vars.TotalTradeCapacity[y,"Gas_Natural",r,rr]*Params.YearSplit[l,y],
-        base_name="TrPA1b_TradeCapacityPipelineAccountingGasFuels|$(y)|$(l)|$(r)|$(rr)")
-        @constraint(model, Vars.Import[y,l,"H2_Blend",rr,r] <= (dedicated_h2/((1-dedicated_h2)*(11.4/3.0))) * sum(Vars.Import[y,l,f,rr,r] for f ∈ fuels if f != "H2_Blend"),
-        base_name="TrPA1c_TradeCapacityPipelineAccountingH2Blend|$(y)|$(l)|$(r)|$(rr)")
-    elseif Switch.switch_hydrogen_blending_share == 1
-        @constraint(model, sum(Vars.Import[y,l,f,rr,r] for f ∈ fuels if f != "H2_Blend") + Vars.Import[y,l,"H2_Blend",rr,r]*(11.4/3.0) <= Vars.TotalTradeCapacity[y,"Gas_Natural",r,rr]*Params.YearSplit[l,y],
-        base_name="TrPA1d_TradeCapacityPipelineAccountingCombined|$(y)|$(l)|$(r)|$(rr)")
-    end
+    add_pipeline_row!(ctx.opts.h2_blending, model, Vars, Params, y, l, r, rr, fuels)
   end end end
 
   ######## Gas-specific import restrictions over the year
@@ -155,6 +142,31 @@ function add_pipeline_accounting!(ctx::ModelContext, d, cs)
   end end end
   return nothing
 end
+
+# TrPA1 rows of one (year, timeslice, region pair), by H2 blending option
+"""TrPA1a: gas pipelines carry no H2 blend (`NoBlending`)."""
+function add_pipeline_row!(::NoBlending, model, Vars, Params, y, l, r, rr, fuels)
+        @constraint(model, sum(Vars.Import[y,l,f,rr,r] for f ∈ setdiff(fuels,["H2_Blend"])) <= Vars.TotalTradeCapacity[y,"Gas_Natural",r,rr]*Params.YearSplit[l,y],
+        base_name="TrPA1a_TradeCapacityPipelineAccounting|$(y)|$(l)|$(r)|$(rr)")
+  return nothing
+end
+"""TrPA1b + TrPA1c: blend limited to the share (`PartialBlending`)."""
+function add_pipeline_row!(opt::PartialBlending, model, Vars, Params, y, l, r, rr, fuels)
+        dedicated_h2 = opt.share
+        @constraint(model, sum(Vars.Import[y,l,f,rr,r] for f ∈ fuels if f != "H2_Blend") + Vars.Import[y,l,"H2_Blend",rr,r]*(11.4/3.0) <= Vars.TotalTradeCapacity[y,"Gas_Natural",r,rr]*Params.YearSplit[l,y],
+        base_name="TrPA1b_TradeCapacityPipelineAccountingGasFuels|$(y)|$(l)|$(r)|$(rr)")
+        @constraint(model, Vars.Import[y,l,"H2_Blend",rr,r] <= (dedicated_h2/((1-dedicated_h2)*(11.4/3.0))) * sum(Vars.Import[y,l,f,rr,r] for f ∈ fuels if f != "H2_Blend"),
+        base_name="TrPA1c_TradeCapacityPipelineAccountingH2Blend|$(y)|$(l)|$(r)|$(rr)")
+  return nothing
+end
+"""TrPA1d: combined pipeline accounting (`FullBlending`)."""
+function add_pipeline_row!(::FullBlending, model, Vars, Params, y, l, r, rr, fuels)
+        @constraint(model, sum(Vars.Import[y,l,f,rr,r] for f ∈ fuels if f != "H2_Blend") + Vars.Import[y,l,"H2_Blend",rr,r]*(11.4/3.0) <= Vars.TotalTradeCapacity[y,"Gas_Natural",r,rr]*Params.YearSplit[l,y],
+        base_name="TrPA1d_TradeCapacityPipelineAccountingCombined|$(y)|$(l)|$(r)|$(rr)")
+  return nothing
+end
+"""No TrPA1 row (`NoPipelineAccounting`, legacy share values outside [0, 1])."""
+add_pipeline_row!(::NoPipelineAccounting, model, Vars, Params, y, l, r, rr, fuels) = nothing
 
 """
 TC1, TC2: trade costs.

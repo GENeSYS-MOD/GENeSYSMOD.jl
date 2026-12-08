@@ -1,16 +1,19 @@
 # Constraint blocks moved verbatim from genesysmod_equ.jl (see genesysmod_equ for the order).
 
 """
-RM1-RM3: reserve margin (investment runs with switch_reserve = 1).
+RM1-RM3: reserve margin, for investment runs (`NoDispatch`) with the `ReserveMargin` option.
 """
-function add_reserve_margin!(ctx::ModelContext, d, cs)
+add_reserve_margin!(ctx::ModelContext, d, cs) =
+  add_reserve_margin!(ctx.Switch.switch_dispatch, ctx.opts.reserve, ctx, d, cs)
+add_reserve_margin!(::AbstractDispatchType, ::AbstractReserve, ::ModelContext, _, _) = nothing
+#TODO should this be enabled for dispatch?
+function add_reserve_margin!(::NoDispatch, ::ReserveMargin, ctx::ModelContext, d, cs)
   @unpack_model ctx
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
   (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
   ############### Reserve Margin Constraint ############## NTS: Should change demand for production
 
-  if Switch.switch_dispatch isa NoDispatch && Switch.switch_reserve == 1 #TODO should this be enabled for dispatch?
     for r ∈ 𝓡, y ∈ 𝓨, l ∈ 𝓛
       @constraint(model,
       sum((Vars.RateOfActivity[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y] * Params.YearSplit[l,y] *Params.ReserveMarginTagTechnology[r,t,y] * Params.ReserveMarginTagFuel[r,f,y]) for f ∈ 𝓕 for (t,m) ∈ LoopSetOutput[(r,f,y)]) == Vars.TotalActivityInReserveMargin[r,y,l],
@@ -26,7 +29,6 @@ function add_reserve_margin!(ctx::ModelContext, d, cs)
         base_name="RM3_ReserveMargin_Constraint|$(y)|$(l)|$(r)")
       end
     end
-  end
 
   return nothing
 end
