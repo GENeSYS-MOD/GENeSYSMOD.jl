@@ -121,7 +121,7 @@ function add_total_discounted_costs!(ctx::ModelContext, d, cs)
     for t ∈ 𝓣
       @constraint(model,
       Vars.DiscountedOperatingCost[y,t,r]+Vars.DiscountedCapitalInvestment[y,t,r]+Vars.DiscountedTechnologyEmissionsPenalty[y,t,r]-Vars.DiscountedSalvageValue[y,t,r]
-      + (Switch.switch_ramping ==1 ? Vars.DiscountedAnnualProductionChangeCost[y,t,r] : 0)
+      + ramping_cost(ctx.opts.ramping, Vars, y, t, r)
       == Vars.TotalDiscountedCostByTechnology[y,t,r],
       base_name="TDC1_TotalDiscountedCostByTechnology|$(y)|$(t)|$(r)")
     end
@@ -156,3 +156,7 @@ function add_curtailment_costs!(ctx::ModelContext, d, cs)
 
   return nothing
 end
+
+"""Discounted ramping cost of technology `t` in TDC1: only with `Ramping`."""
+ramping_cost(::NoRamping, Vars, y, t, r) = 0
+ramping_cost(::Ramping, Vars, y, t, r) = Vars.DiscountedAnnualProductionChangeCost[y,t,r]

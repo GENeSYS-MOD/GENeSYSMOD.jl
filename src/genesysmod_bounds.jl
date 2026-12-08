@@ -2,6 +2,7 @@
 Internal function used in the run process to modify batches of input data.
 """
 function genesysmod_bounds(model,Sets,Params, Vars,Settings,Switch,Maps)
+    opts = model_options(Switch)
 
     #
     # ####### Default Values #############
@@ -170,33 +171,7 @@ function genesysmod_bounds(model,Sets,Params, Vars,Settings,Switch,Maps)
     #
     # ####### No new capacity construction in 2015 #############
     #
-    if Switch.switch_dispatch isa NoDispatch
-        for r ∈ Sets.Region_full
-            for t ∈ intersect(Sets.Technology, vcat(Params.Tags.TagTechnologyToSubsets["Transformation"],
-                Params.Tags.TagTechnologyToSubsets["PowerSupply"], Params.Tags.TagTechnologyToSubsets["SectorCoupling"],
-                Params.Tags.TagTechnologyToSubsets["StorageDummies"], Params.Tags.TagTechnologyToSubsets["CHP"],
-                Params.Tags.TagTechnologyToSubsets["Transport"]))
-                JuMP.fix(Vars.NewCapacity[Switch.StartYear,t,r],0; force=true)
-            end
-            for t ∈ intersect(Sets.Technology, vcat(Params.Tags.TagTechnologyToSubsets["Biomass"],["D_Gas_Methane", "X_SMR"]))
-                if JuMP.is_fixed(Vars.NewCapacity[Switch.StartYear,t,r])
-                    JuMP.unfix(Vars.NewCapacity[Switch.StartYear,t,r])
-                end
-            end
-        end
-
-        #= if "CHP" ∈ Sets.Sector
-            for t ∈ Sets.Technology
-                if Params.Tags.TagTechnologyToSector[t,"CHP"] == 1
-                    for r ∈ Sets.Region_full
-                        if JuMP.is_fixed(model[:NewCapacity][Switch.StartYear,t,r])
-                            JuMP.unfix(model[:NewCapacity][Switch.StartYear,t,r])
-                        end
-                    end
-                end
-            end
-        end =#
-    end
+    fix_start_year_investments!(Switch.switch_dispatch, model, Sets, Params, Vars, Settings, Switch, Maps)
 
 
     ### ReserveMargin initialization
@@ -235,97 +210,14 @@ function genesysmod_bounds(model,Sets,Params, Vars,Settings,Switch,Maps)
     # ####### CCS #############
     #
 
-    if Switch.switch_ccs == 1
-        for r ∈ Sets.Region_full for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
-            Params.AvailabilityFactor[r,t,:] .= 0
-            Params.TotalAnnualMaxCapacity[r,t,:] .= 99999
-            Params.TotalTechnologyAnnualActivityUpperLimit[r,t,:] .= 99999
-        end end
-
-        for y ∈ Sets.Year for r ∈ Sets.Region_full
-            if (y > 2020) && (Params.RegionalCCSLimit[r] > 0)
-                for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
-                    Params.AvailabilityFactor[r,t,y] = 0.95
-                end
-            else
-                for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
-                    fuels = (y for (x,y) ∈ Maps.Set_Tech_FuelOut if x == t)
-                    Params.TotalAnnualMaxCapacity[r,t,y] = 0
-                    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] = 0
-                    for f ∈ fuels
-                        JuMP.fix(Vars.ProductionByTechnologyAnnual[y,t,f,r],0; force=true)
-                    end
-                end
-            end
-        end end
-
-        Params.TotalAnnualMaxCapacity[Sets.Region_full,"A_Air",:] .= 99999
-        Params.TotalTechnologyAnnualActivityUpperLimit[Sets.Region_full,"A_Air",:] .= 99999
-
-        for t ∈ intersect(Sets.Technology, ["X_DAC_HT","X_DAC_LT"])
-            Params.EmissionActivityRatio[Sets.Region_full,t,:,:,:] .= -1
-        end
-
-    else
-        for y ∈ Sets.Year for r ∈ Sets.Region_full for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
-            fuels = (y for (x,y) ∈ Maps.Set_Tech_FuelOut if x == t)
-            Params.AvailabilityFactor[r,t,y] = 0
-            Params.TotalAnnualMaxCapacity[r,t,y] = 0
-            for f ∈ fuels
-                JuMP.fix(Vars.ProductionByTechnologyAnnual[y,t,f,r], 0; force = true)
-            end
-        end end end
-    end
+    ccs_bounds!(opts.ccs, model, Sets, Params, Vars, Settings, Switch, Maps)
 
 
     #
     # ####### Ramping #############
     #
     #$ontext
-    if Switch.switch_ramping == 1
-        for r ∈ Sets.Region_full for y ∈ Sets.Year
-#=             Params.RampingUpFactor["RES_Hydro_Large",y] = 0.25
-            Params.RampingUpFactor["P_Nuclear",y] = 0.01
-            Params.RampingDownFactor["RES_Hydro_Large",y] = 0.25
-            Params.RampingDownFactor["P_Nuclear",y] = 0.01
-            Params.ProductionChangeCost[r,"RES_Hydro_Large",y] = 50/3.6
-            Params.ProductionChangeCost[r,"P_Nuclear",y] = 200/3.6
-            for t ∈ Params.Tags.TagTechnologyToSubsets["PowerBiomass"]
-                Params.RampingUpFactor[t,y] = 0.04
-                Params.RampingDownFactor[t,y] = 0.04
-                Params.ProductionChangeCost[r,t,y] = 100/3.6
-            end
-            for t ∈ Params.Tags.TagTechnologyToSubsets["FossilPower"]
-                Params.RampingUpFactor[t,y] = 0.04
-                Params.RampingDownFactor[t,y] = 0.04
-                Params.ProductionChangeCost[r,t,y] = 100/3.6
-            end
-            for t ∈ Params.Tags.TagTechnologyToSubsets["Coal"]
-                Params.RampingUpFactor[t,y] = 0.02
-                Params.RampingDownFactor[t,y] = 0.02
-                Params.ProductionChangeCost[r,t,y] = 50/3.6
-            end
-            for t ∈ Params.Tags.TagTechnologyToSubsets["Gas"]
-                Params.RampingUpFactor[t,y] = 0.2
-                Params.RampingDownFactor[t,y] = 0.2
-                Params.ProductionChangeCost[r,t,y] = 20/3.6
-            end
-            for t ∈ Params.Tags.TagTechnologyToSubsets["HeatSlowRamper"]
-                Params.RampingUpFactor[t,y] = 0.1
-                Params.RampingDownFactor[t,y] = 0.1
-                Params.ProductionChangeCost[r,t,y] = 100/3.6
-            end
-            for t ∈ Params.Tags.TagTechnologyToSubsets["HeatQuickRamper"]
-                Params.RampingUpFactor[t,y] = 0
-                Params.RampingDownFactor[t,y] = 0
-                Params.ProductionChangeCost[r,t,y] = 0
-            end =#
-            for l ∈ Sets.Timeslice
-                Params.MinActiveProductionPerTimeslice[y,l,"Power","P_Hydro_Reservoir",r] = 0.1
-                Params.MinActiveProductionPerTimeslice[y,l,"Power","P_Hydro_RoR",r] = 0.05
-            end
-        end end
-    end
+    ramping_bounds!(opts.ramping, model, Sets, Params, Vars, Settings, Switch, Maps)
 
     #marginal costs for better numerical stability
     for r ∈ Sets.Region_full for t ∈ Sets.Technology for y ∈ Sets.Year
@@ -336,15 +228,7 @@ function genesysmod_bounds(model,Sets,Params, Vars,Settings,Switch,Maps)
 
 
     for r ∈ Sets.Region_full for i ∈ 1:length(Sets.Timeslice) for y ∈ Sets.Year
-        if Switch.switch_dispatch isa NoDispatch
-            # empty the short-term storages at the start of every day (CAES: every second day)
-            for (s, period) in (("S_Battery_Li-Ion", 24), ("S_Battery_Redox", 24), ("S_HB_Tank_Small", 24), ("S_HLI_Tank_Large", 24), ("S_CAES", 48))
-                s ∈ Sets.Storage || continue
-                if (i + Switch.elmod_starthour/Switch.elmod_hourstep) % (period/Switch.elmod_hourstep) == 0
-                    JuMP.fix(Vars.StorageLevelTSStart[s,y,Sets.Timeslice[i],r], 0; force = true)
-                end
-            end
-        end
+        reset_short_term_storage!(Switch.switch_dispatch, Sets, Vars, Switch, r, i, y)
         if "P_CSP" ∈ Sets.Technology
             try
                 Params.CapacityFactor[r,"P_CSP",Sets.Timeslice[i],y] = Params.CapacityFactor[r,"P_PV_Utility_Tracking",Sets.Timeslice[i],y]
@@ -407,4 +291,145 @@ function YearlyDifferenceMultiplier(y,Sets);
     else
         return 1
     end
+end
+
+# Bounds that depend on a model option or on the dispatch type (the code is the original one).
+
+"""No new capacity in the start year for most technology groups (investment runs only)."""
+fix_start_year_investments!(::AbstractDispatchType, model, Sets, Params, Vars, Settings, Switch, Maps) = nothing
+function fix_start_year_investments!(::NoDispatch, model, Sets, Params, Vars, Settings, Switch, Maps)
+        for r ∈ Sets.Region_full
+            for t ∈ intersect(Sets.Technology, vcat(Params.Tags.TagTechnologyToSubsets["Transformation"],
+                Params.Tags.TagTechnologyToSubsets["PowerSupply"], Params.Tags.TagTechnologyToSubsets["SectorCoupling"],
+                Params.Tags.TagTechnologyToSubsets["StorageDummies"], Params.Tags.TagTechnologyToSubsets["CHP"],
+                Params.Tags.TagTechnologyToSubsets["Transport"]))
+                JuMP.fix(Vars.NewCapacity[Switch.StartYear,t,r],0; force=true)
+            end
+            for t ∈ intersect(Sets.Technology, vcat(Params.Tags.TagTechnologyToSubsets["Biomass"],["D_Gas_Methane", "X_SMR"]))
+                if JuMP.is_fixed(Vars.NewCapacity[Switch.StartYear,t,r])
+                    JuMP.unfix(Vars.NewCapacity[Switch.StartYear,t,r])
+                end
+            end
+        end
+
+        #= if "CHP" ∈ Sets.Sector
+            for t ∈ Sets.Technology
+                if Params.Tags.TagTechnologyToSector[t,"CHP"] == 1
+                    for r ∈ Sets.Region_full
+                        if JuMP.is_fixed(model[:NewCapacity][Switch.StartYear,t,r])
+                            JuMP.unfix(model[:NewCapacity][Switch.StartYear,t,r])
+                        end
+                    end
+                end
+            end
+        end =#
+    return nothing
+end
+
+"""CCS available (`WithCCS`): capacities, availability from 2021, DAC."""
+function ccs_bounds!(::WithCCS, model, Sets, Params, Vars, Settings, Switch, Maps)
+        for r ∈ Sets.Region_full for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
+            Params.AvailabilityFactor[r,t,:] .= 0
+            Params.TotalAnnualMaxCapacity[r,t,:] .= 99999
+            Params.TotalTechnologyAnnualActivityUpperLimit[r,t,:] .= 99999
+        end end
+
+        for y ∈ Sets.Year for r ∈ Sets.Region_full
+            if (y > 2020) && (Params.RegionalCCSLimit[r] > 0)
+                for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
+                    Params.AvailabilityFactor[r,t,y] = 0.95
+                end
+            else
+                for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
+                    fuels = (y for (x,y) ∈ Maps.Set_Tech_FuelOut if x == t)
+                    Params.TotalAnnualMaxCapacity[r,t,y] = 0
+                    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] = 0
+                    for f ∈ fuels
+                        JuMP.fix(Vars.ProductionByTechnologyAnnual[y,t,f,r],0; force=true)
+                    end
+                end
+            end
+        end end
+
+        Params.TotalAnnualMaxCapacity[Sets.Region_full,"A_Air",:] .= 99999
+        Params.TotalTechnologyAnnualActivityUpperLimit[Sets.Region_full,"A_Air",:] .= 99999
+
+        for t ∈ intersect(Sets.Technology, ["X_DAC_HT","X_DAC_LT"])
+            Params.EmissionActivityRatio[Sets.Region_full,t,:,:,:] .= -1
+        end
+
+    return nothing
+end
+"""CCS unavailable (`NoCCS`): no CCS capacity or production."""
+function ccs_bounds!(::NoCCS, model, Sets, Params, Vars, Settings, Switch, Maps)
+        for y ∈ Sets.Year for r ∈ Sets.Region_full for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
+            fuels = (y for (x,y) ∈ Maps.Set_Tech_FuelOut if x == t)
+            Params.AvailabilityFactor[r,t,y] = 0
+            Params.TotalAnnualMaxCapacity[r,t,y] = 0
+            for f ∈ fuels
+                JuMP.fix(Vars.ProductionByTechnologyAnnual[y,t,f,r], 0; force = true)
+            end
+        end end end
+    return nothing
+end
+
+"""Minimum active production of hydro for the ramping constraints (`Ramping` only)."""
+ramping_bounds!(::NoRamping, model, Sets, Params, Vars, Settings, Switch, Maps) = nothing
+function ramping_bounds!(::Ramping, model, Sets, Params, Vars, Settings, Switch, Maps)
+        for r ∈ Sets.Region_full for y ∈ Sets.Year
+#=             Params.RampingUpFactor["RES_Hydro_Large",y] = 0.25
+            Params.RampingUpFactor["P_Nuclear",y] = 0.01
+            Params.RampingDownFactor["RES_Hydro_Large",y] = 0.25
+            Params.RampingDownFactor["P_Nuclear",y] = 0.01
+            Params.ProductionChangeCost[r,"RES_Hydro_Large",y] = 50/3.6
+            Params.ProductionChangeCost[r,"P_Nuclear",y] = 200/3.6
+            for t ∈ Params.Tags.TagTechnologyToSubsets["PowerBiomass"]
+                Params.RampingUpFactor[t,y] = 0.04
+                Params.RampingDownFactor[t,y] = 0.04
+                Params.ProductionChangeCost[r,t,y] = 100/3.6
+            end
+            for t ∈ Params.Tags.TagTechnologyToSubsets["FossilPower"]
+                Params.RampingUpFactor[t,y] = 0.04
+                Params.RampingDownFactor[t,y] = 0.04
+                Params.ProductionChangeCost[r,t,y] = 100/3.6
+            end
+            for t ∈ Params.Tags.TagTechnologyToSubsets["Coal"]
+                Params.RampingUpFactor[t,y] = 0.02
+                Params.RampingDownFactor[t,y] = 0.02
+                Params.ProductionChangeCost[r,t,y] = 50/3.6
+            end
+            for t ∈ Params.Tags.TagTechnologyToSubsets["Gas"]
+                Params.RampingUpFactor[t,y] = 0.2
+                Params.RampingDownFactor[t,y] = 0.2
+                Params.ProductionChangeCost[r,t,y] = 20/3.6
+            end
+            for t ∈ Params.Tags.TagTechnologyToSubsets["HeatSlowRamper"]
+                Params.RampingUpFactor[t,y] = 0.1
+                Params.RampingDownFactor[t,y] = 0.1
+                Params.ProductionChangeCost[r,t,y] = 100/3.6
+            end
+            for t ∈ Params.Tags.TagTechnologyToSubsets["HeatQuickRamper"]
+                Params.RampingUpFactor[t,y] = 0
+                Params.RampingDownFactor[t,y] = 0
+                Params.ProductionChangeCost[r,t,y] = 0
+            end =#
+            for l ∈ Sets.Timeslice
+                Params.MinActiveProductionPerTimeslice[y,l,"Power","P_Hydro_Reservoir",r] = 0.1
+                Params.MinActiveProductionPerTimeslice[y,l,"Power","P_Hydro_RoR",r] = 0.05
+            end
+        end end
+    return nothing
+end
+
+"""Empty the short-term storages at the start of every day (investment runs only)."""
+reset_short_term_storage!(::AbstractDispatchType, Sets, Vars, Switch, r, i, y) = nothing
+function reset_short_term_storage!(::NoDispatch, Sets, Vars, Switch, r, i, y)
+            # empty the short-term storages at the start of every day (CAES: every second day)
+            for (s, period) in (("S_Battery_Li-Ion", 24), ("S_Battery_Redox", 24), ("S_HB_Tank_Small", 24), ("S_HLI_Tank_Large", 24), ("S_CAES", 48))
+                s ∈ Sets.Storage || continue
+                if (i + Switch.elmod_starthour/Switch.elmod_hourstep) % (period/Switch.elmod_hourstep) == 0
+                    JuMP.fix(Vars.StorageLevelTSStart[s,y,Sets.Timeslice[i],r], 0; force = true)
+                end
+            end
+    return nothing
 end

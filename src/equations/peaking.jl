@@ -12,7 +12,7 @@ function add_peaking!(ctx::ModelContext, d, cs)
   return nothing
 end
 add_peaking!(::NoPeaking, ::ModelContext, _, _) = nothing
-function add_peaking!(::Peaking, ctx::ModelContext, d, cs)
+function add_peaking!(pk::Peaking, ctx::ModelContext, d, cs)
   @unpack_model ctx
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
@@ -46,20 +46,20 @@ function add_peaking!(::Peaking, ctx::ModelContext, d, cs)
 
       if y >= Switch.set_peaking_startyear
         @constraint(model,
-        Vars.PeakingCapacity[y,r] + (Switch.switch_peaking_with_trade == 1 ? sum(Vars.TotalTradeCapacity[y,"Power",rr,r] for rr ∈ [z for (f,x,z) in Maps.Set_Fuel_Regions if f == "Power" && x == r]) : 0)
-        + (Switch.switch_peaking_with_storages == 1 ? sum(Vars.TotalCapacityAnnual[y,t,r] for t ∈ StorageDummies_techs if (sum(Params.OutputActivityRatio[r,t,"Power",m,y] for m ∈ Maps.Tech_MO[t];init=0) != 0 && sum(sum(Params.TechnologyToStorage[t,:,m,y]) for m ∈ Maps.Tech_MO[t];init=0) != 0)) : 0)
+        Vars.PeakingCapacity[y,r] + (pk.with_trade ? sum(Vars.TotalTradeCapacity[y,"Power",rr,r] for rr ∈ [z for (f,x,z) in Maps.Set_Fuel_Regions if f == "Power" && x == r]) : 0)
+        + (pk.with_storages ? sum(Vars.TotalCapacityAnnual[y,t,r] for t ∈ StorageDummies_techs if (sum(Params.OutputActivityRatio[r,t,"Power",m,y] for m ∈ Maps.Tech_MO[t];init=0) != 0 && sum(sum(Params.TechnologyToStorage[t,:,m,y]) for m ∈ Maps.Tech_MO[t];init=0) != 0)) : 0)
         >= Vars.PeakingDemand[y,r]*Params.PeakingSlack[r,y],
         base_name="PC3_PeakingConstraint|$(y)|$(r)")
       end
 
-      if Switch.switch_peaking_with_storages == 1
+      if pk.with_storages
         if y >= Switch.set_peaking_startyear
             @constraint(model, Vars.PeakingCapacity[y,r] >= MinThermalShare*Vars.PeakingDemand[y,r]*Params.PeakingSlack[r,y],
             base_name="PC3b_PeakingConstraint_Thermal|$(y)|$(r)")
         end
       end
 
-      if Switch.switch_peaking_minrun == 1
+      if pk.minrun
         for t ∈ 𝓣
           if (Params.Tags.TagTechnologyToSector[t,"Power"]==1 && Params.AvailabilityFactor[r,t,y]<=1 &&
             Params.Tags.TagDispatchableTechnology[t]==1 && Params.AvailabilityFactor[r,t,y] > 0 &&

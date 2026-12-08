@@ -105,6 +105,32 @@ opts(; kw...) = G.model_options(legacy(; kw...))
             @test hasmethod(G.trade_storage_ratio, Tuple{D, Vararg{Any, 5}})
             @test hasmethod(G.dh_period_share, Tuple{D, Vararg{Any, 5}})
         end
+        # variable declarations, bounds and objective/constraint terms selected by an option
+        for D in concrete(G.AbstractDispatchType), S in concrete(G.AbstractReserve)
+            @test hasmethod(G.declare_reserve_variables, Tuple{D, S, Vararg{Any, 4}})
+        end
+        for D in concrete(G.AbstractDispatchType)
+            @test hasmethod(G.fix_start_year_investments!, Tuple{D, Vararg{Any, 7}})
+            @test hasmethod(G.reset_short_term_storage!, Tuple{D, Vararg{Any, 6}})
+        end
+        for S in concrete(G.AbstractPeaking); @test hasmethod(G.declare_peaking_variables, Tuple{S, Vararg{Any, 3}}); end
+        for S in concrete(G.AbstractRamping)
+            @test hasmethod(G.declare_ramping_variables, Tuple{S, Vararg{Any, 7}})
+            @test hasmethod(G.ramping_bounds!, Tuple{S, Vararg{Any, 7}})
+            @test hasmethod(G.ramping_cost, Tuple{S, Vararg{Any, 4}})
+        end
+        for S in concrete(G.AbstractActivityFormulation)
+            @test hasmethod(G.declare_intertemporal_variables, Tuple{S, Vararg{Any, 5}})
+        end
+        for S in concrete(G.AbstractBaseYearBounds)
+            @test hasmethod(G.declare_base_year_slack_variables, Tuple{S, Vararg{Any, 6}})
+            @test hasmethod(G.base_year_slack_cost, Tuple{S, Vararg{Any, 4}})
+        end
+        for S in (G.BaseYearBounds, G.SoftBaseYearBounds)   # the bounds themselves exist only for these
+            @test hasmethod(G.base_year_slack, Tuple{S, Vararg{Any, 5}})
+        end
+        for S in concrete(G.AbstractCCSOption); @test hasmethod(G.ccs_bounds!, Tuple{S, Vararg{Any, 7}}); end
+        for S in concrete(G.AbstractEmployment); @test hasmethod(G.add_employment!, Tuple{S, ctx, Any, Any}); end
         amb = Test.detect_ambiguities(GENeSYSMOD; recursive=true)
         @test isempty(filter(a -> parentmodule(a[1]) === GENeSYSMOD || parentmodule(a[2]) === GENeSYSMOD, amb))
     end

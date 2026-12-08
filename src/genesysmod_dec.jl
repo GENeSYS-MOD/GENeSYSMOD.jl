@@ -28,6 +28,7 @@ function genesysmod_dec(model,Sets, Params,Switch, Maps)
     𝓢 = Sets.Storage
     𝓜𝓽 = Sets.ModalType
     𝓢𝓮 = Sets.Sector
+    opts = model_options(Switch)
 
     #####################
     # Model Variables #
@@ -92,13 +93,8 @@ function genesysmod_dec(model,Sets, Params,Switch, Maps)
 
     ######## Reserve Margin #############
 
-    if Switch.switch_dispatch isa NoDispatch && Switch.switch_reserve == 1
-        TotalActivityInReserveMargin=@variable(model, TotalActivityInReserveMargin[𝓡,𝓨,𝓛] >= 0, container=DenseArray)
-        DemandNeedingReserveMargin=@variable(model, DemandNeedingReserveMargin[𝓨,𝓛,𝓡] >= 0, container=DenseArray)
-    else
-        TotalActivityInReserveMargin = nothing
-        DemandNeedingReserveMargin = nothing
-    end
+    TotalActivityInReserveMargin, DemandNeedingReserveMargin =
+        declare_reserve_variables(Switch.switch_dispatch, opts.reserve, model, 𝓡, 𝓨, 𝓛)
 
 
 
@@ -144,13 +140,7 @@ function genesysmod_dec(model,Sets, Params,Switch, Maps)
     DiscountedAnnualTotalTradeCosts = @variable(model, DiscountedAnnualTotalTradeCosts[𝓨,𝓡], container=DenseArray)
 
     ######### Peaking #############
-    if Switch.switch_peaking_capacity == 1
-        PeakingDemand = @variable(model, PeakingDemand[𝓨,𝓡], container=DenseArray)
-        PeakingCapacity = @variable(model, PeakingCapacity[𝓨,𝓡], container=DenseArray)
-    else
-        PeakingDemand=nothing
-        PeakingCapacity=nothing
-    end
+    PeakingDemand, PeakingCapacity = declare_peaking_variables(opts.peaking, model, 𝓨, 𝓡)
 
     ######### Transportation #############
 
@@ -160,36 +150,15 @@ function genesysmod_dec(model,Sets, Params,Switch, Maps)
 
     DemandSplitByModalType = @variable(model, DemandSplitByModalType[𝓜𝓽,𝓛,𝓡,Params.Tags.TagFuelToSubsets["TransportFuels"],𝓨] >= 0, container=DenseArray)
     ProductionSplitByModalType = @variable(model, ProductionSplitByModalType[𝓜𝓽,𝓛,𝓡,Params.Tags.TagFuelToSubsets["TransportFuels"],𝓨] >= 0, container=DenseArray)
-    if Switch.switch_ramping == 1
-        ######## Ramping #############
-        ProductionUpChangeInTimeslice = @variable(model, ProductionUpChangeInTimeslice[y=𝓨, l=𝓛, f=𝓕, t=𝓣, r=𝓡; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
-        ProductionDownChangeInTimeslice = @variable(model, ProductionDownChangeInTimeslice[y=𝓨, l=𝓛, f=𝓕, t=𝓣, r=𝓡; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
-        AnnualProductionChangeCost = @variable(model, AnnualProductionChangeCost[𝓨,𝓣,𝓡] >= 0, container=DenseArray)
-        DiscountedAnnualProductionChangeCost = @variable(model, DiscountedAnnualProductionChangeCost[𝓨,𝓣,𝓡] >= 0, container=DenseArray)
-    else
-        ProductionUpChangeInTimeslice=nothing
-        ProductionDownChangeInTimeslice=nothing
-        AnnualProductionChangeCost=nothing
-        DiscountedAnnualProductionChangeCost=nothing
-    end
+    ProductionUpChangeInTimeslice, ProductionDownChangeInTimeslice, AnnualProductionChangeCost,
+        DiscountedAnnualProductionChangeCost = declare_ramping_variables(opts.ramping, model, 𝓨, 𝓛, 𝓕, 𝓣, 𝓡, Maps)
 
-    if Switch.switch_intertemporal == 1
-        RateOfTotalActivity = @variable(model, RateOfTotalActivity[𝓨,𝓛,𝓣,𝓡], container=DenseArray)
-    else
-        RateOfTotalActivity=nothing
-    end
+    RateOfTotalActivity = declare_intertemporal_variables(opts.activity, model, 𝓨, 𝓛, 𝓣, 𝓡)
 
-    # Debug-only slack variables: only declared when switch_base_year_bounds_debugging == 1.
+    # Debug-only slack variables: only declared with the soft base-year bounds (debugging = 1).
     # Production runs skip them entirely (lean LP, no BigM penalty rows, no fix-to-0 vars).
-    if Switch.switch_base_year_bounds_debugging == 1
-        BaseYearBounds_TooLow  = @variable(model, BaseYearBounds_TooLow[r=𝓡, t=𝓣, f=𝓕, y=𝓨; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
-        BaseYearBounds_TooHigh = @variable(model, BaseYearBounds_TooHigh[r=𝓡, t=𝓣, f=𝓕, y=𝓨; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
-        HeatingSlack           = @variable(model, HeatingSlack[𝓡, 𝓨] >= 0, container=DenseArray)
-    else
-        BaseYearBounds_TooLow  = nothing
-        BaseYearBounds_TooHigh = nothing
-        HeatingSlack           = nothing
-    end
+    BaseYearBounds_TooLow, BaseYearBounds_TooHigh, HeatingSlack =
+        declare_base_year_slack_variables(opts.base_year_bounds, model, 𝓡, 𝓣, 𝓕, 𝓨, Maps)
 
     DiscountedSalvageValueTransmission= @variable(model, DiscountedSalvageValueTransmission[𝓨,𝓡] >= 0, container=DenseArray)
 
@@ -214,4 +183,50 @@ function genesysmod_dec(model,Sets, Params,Switch, Maps)
     RateOfTotalActivity,BaseYearBounds_TooLow,BaseYearBounds_TooHigh, HeatingSlack, DiscountedSalvageValueTransmission,PeakingDemand,PeakingCapacity,
     AnnualProductionChangeCost,DiscountedAnnualProductionChangeCost)
     return Vars
+end
+
+# Variables that exist only with some options. Each method returns the variables (or nothing in
+# their place) in the order genesysmod_dec stores them; the @variable calls are the original ones.
+
+"""Reserve margin variables: investment runs (`NoDispatch`) with `ReserveMargin` only."""
+declare_reserve_variables(::AbstractDispatchType, ::AbstractReserve, model, 𝓡, 𝓨, 𝓛) = (nothing, nothing)
+function declare_reserve_variables(::NoDispatch, ::ReserveMargin, model, 𝓡, 𝓨, 𝓛)
+        TotalActivityInReserveMargin=@variable(model, TotalActivityInReserveMargin[𝓡,𝓨,𝓛] >= 0, container=DenseArray)
+        DemandNeedingReserveMargin=@variable(model, DemandNeedingReserveMargin[𝓨,𝓛,𝓡] >= 0, container=DenseArray)
+    return TotalActivityInReserveMargin, DemandNeedingReserveMargin
+end
+
+"""Peaking variables (`Peaking` only)."""
+declare_peaking_variables(::NoPeaking, model, 𝓨, 𝓡) = (nothing, nothing)
+function declare_peaking_variables(::Peaking, model, 𝓨, 𝓡)
+        PeakingDemand = @variable(model, PeakingDemand[𝓨,𝓡], container=DenseArray)
+        PeakingCapacity = @variable(model, PeakingCapacity[𝓨,𝓡], container=DenseArray)
+    return PeakingDemand, PeakingCapacity
+end
+
+"""Ramping variables (`Ramping` only)."""
+declare_ramping_variables(::NoRamping, model, 𝓨, 𝓛, 𝓕, 𝓣, 𝓡, Maps) = (nothing, nothing, nothing, nothing)
+function declare_ramping_variables(::Ramping, model, 𝓨, 𝓛, 𝓕, 𝓣, 𝓡, Maps)
+        ######## Ramping #############
+        ProductionUpChangeInTimeslice = @variable(model, ProductionUpChangeInTimeslice[y=𝓨, l=𝓛, f=𝓕, t=𝓣, r=𝓡; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
+        ProductionDownChangeInTimeslice = @variable(model, ProductionDownChangeInTimeslice[y=𝓨, l=𝓛, f=𝓕, t=𝓣, r=𝓡; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
+        AnnualProductionChangeCost = @variable(model, AnnualProductionChangeCost[𝓨,𝓣,𝓡] >= 0, container=DenseArray)
+        DiscountedAnnualProductionChangeCost = @variable(model, DiscountedAnnualProductionChangeCost[𝓨,𝓣,𝓡] >= 0, container=DenseArray)
+    return ProductionUpChangeInTimeslice, ProductionDownChangeInTimeslice, AnnualProductionChangeCost, DiscountedAnnualProductionChangeCost
+end
+
+"""RateOfTotalActivity (`IntertemporalActivity` only; no constraint uses it)."""
+declare_intertemporal_variables(::PerTimesliceActivity, model, 𝓨, 𝓛, 𝓣, 𝓡) = nothing
+function declare_intertemporal_variables(::IntertemporalActivity, model, 𝓨, 𝓛, 𝓣, 𝓡)
+        RateOfTotalActivity = @variable(model, RateOfTotalActivity[𝓨,𝓛,𝓣,𝓡], container=DenseArray)
+    return RateOfTotalActivity
+end
+
+"""Base-year slack variables: with the debugging flag (`SoftBaseYearBounds`, `DebugSlackOnly`)."""
+declare_base_year_slack_variables(::Union{NoBaseYearBounds,BaseYearBounds}, model, 𝓡, 𝓣, 𝓕, 𝓨, Maps) = (nothing, nothing, nothing)
+function declare_base_year_slack_variables(::Union{SoftBaseYearBounds,DebugSlackOnly}, model, 𝓡, 𝓣, 𝓕, 𝓨, Maps)
+        BaseYearBounds_TooLow  = @variable(model, BaseYearBounds_TooLow[r=𝓡, t=𝓣, f=𝓕, y=𝓨; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
+        BaseYearBounds_TooHigh = @variable(model, BaseYearBounds_TooHigh[r=𝓡, t=𝓣, f=𝓕, y=𝓨; (t,f) ∈ Maps.Set_Tech_FuelOut] >= 0)
+        HeatingSlack           = @variable(model, HeatingSlack[𝓡, 𝓨] >= 0, container=DenseArray)
+    return BaseYearBounds_TooLow, BaseYearBounds_TooHigh, HeatingSlack
 end

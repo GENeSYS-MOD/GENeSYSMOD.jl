@@ -17,9 +17,7 @@ function add_objective!(ctx::ModelContext)
   + sum(Vars.DiscountedAnnualTotalTradeCosts[y,r] for y ∈ 𝓨 for r ∈ 𝓡)
   + sum(Vars.DiscountedNewTradeCapacityCosts[y,f,r,rr] for y ∈ 𝓨 for (f,r,rr) ∈ Maps.Set_Fuel_Regions)
   + sum(Vars.DiscountedAnnualCurtailmentCost[y,f,r] for y ∈ 𝓨 for f ∈ 𝓕 for r ∈ 𝓡)
-  + (Switch.switch_base_year_bounds_debugging == 1 ? sum(Vars.BaseYearBounds_TooHigh[r,t,f,y]*1000 for y ∈ 𝓨 for r ∈ 𝓡 for (t,f) ∈ Maps.Set_Tech_FuelOut) : 0)
-  + (Switch.switch_base_year_bounds_debugging == 1 ? sum(Vars.BaseYearBounds_TooLow[r,t,f,y]*1000 for y ∈ 𝓨 for r ∈ 𝓡 for (t,f) ∈ Maps.Set_Tech_FuelOut) : 0)
-  + (Switch.switch_base_year_bounds_debugging == 1 ? sum(Vars.HeatingSlack[r,y]*1000 for r ∈ 𝓡 for y ∈ 𝓨) : 0)
+  + base_year_slack_cost(ctx.opts.base_year_bounds, Vars, Maps, 𝓨, 𝓡)
   - sum(Vars.DiscountedSalvageValueTransmission[y,r] for y ∈ 𝓨 for r ∈ 𝓡)
   + emission_slack_cost(Switch.switch_dispatch, model, 𝓨, 𝓡, 𝓔))
   print("Cstr: Cost : ",Dates.now()-start,"\n")
@@ -44,3 +42,13 @@ emission_slack_cost(::AbstractDispatchType, model, 𝓨, 𝓡, 𝓔) =
 """The emission slack in E6: 0 in investment runs."""
 emission_slack(::NoDispatch, DummyEmissionInfeasibility, y, e, r) = 0
 emission_slack(::AbstractDispatchType, DummyEmissionInfeasibility, y, e, r) = DummyEmissionInfeasibility[y,e,r]
+
+"""
+Objective terms of the base-year slack variables (BigM 1000): with the debugging flag
+(`SoftBaseYearBounds`, `DebugSlackOnly`); 0 otherwise.
+"""
+base_year_slack_cost(::Union{NoBaseYearBounds,BaseYearBounds}, Vars, Maps, 𝓨, 𝓡) = 0
+base_year_slack_cost(::Union{SoftBaseYearBounds,DebugSlackOnly}, Vars, Maps, 𝓨, 𝓡) =
+  sum(Vars.BaseYearBounds_TooHigh[r,t,f,y]*1000 for y ∈ 𝓨 for r ∈ 𝓡 for (t,f) ∈ Maps.Set_Tech_FuelOut) +
+  sum(Vars.BaseYearBounds_TooLow[r,t,f,y]*1000 for y ∈ 𝓨 for r ∈ 𝓡 for (t,f) ∈ Maps.Set_Tech_FuelOut) +
+  sum(Vars.HeatingSlack[r,y]*1000 for r ∈ 𝓡 for y ∈ 𝓨)

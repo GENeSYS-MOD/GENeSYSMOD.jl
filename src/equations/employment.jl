@@ -1,15 +1,17 @@
 # Constraint blocks moved verbatim from genesysmod_equ.jl (see genesysmod_equ for the order).
 
 """
-Jobs1: endogenous employment (switch_endogenous_employment = 1).
+Jobs1: endogenous employment, with the `Employment` option when `endogenous` is set.
 """
-function add_employment!(ctx::ModelContext, d, cs)
+add_employment!(ctx::ModelContext, d, cs) = add_employment!(ctx.opts.employment, ctx, d, cs)
+add_employment!(::NoEmployment, ::ModelContext, _, _) = nothing
+function add_employment!(em::Employment, ctx::ModelContext, d, cs)
   @unpack_model ctx
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
   (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
 
-  if Switch.switch_endogenous_employment == 1
+  if em.endogenous
 
    ############### Employment effects #############
 
