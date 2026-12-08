@@ -66,62 +66,6 @@ function compute_derived(ctx::ModelContext)
   discharge_tm = Dict(s => [(t,m) for t ∈ StorageDummies_techs for m ∈ Maps.Tech_MO[t]
                             if any(Params.TechnologyFromStorage[t,s,m,y] != 0 for y ∈ 𝓨)] for s ∈ 𝓢)
 
-  function CanFuelBeUsedByModeByTech(y, f, r,t,m)
-    temp = Params.InputActivityRatio[r,t,f,m,y]*
-    Params.TotalAnnualMaxCapacity[r,t,y] *
-    SumCapacityFactor[r,t,y] *
-    Params.AvailabilityFactor[r,t,y] *
-    Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
-    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y]
-    if (!ismissing(temp)) && (temp > 0)
-      return 1
-    else
-      return 0
-    end
-  end
-
-  function CanFuelBeUsedByTech(y, f, r,t)
-    temp = sum(Params.InputActivityRatio[r,t,f,m,y]*
-    Params.TotalAnnualMaxCapacity[r,t,y] *
-    SumCapacityFactor[r,t,y] *
-    Params.AvailabilityFactor[r,t,y] *
-    Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
-    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] for m ∈ 𝓜 )
-    if (!ismissing(temp)) && (temp > 0)
-      return 1
-    else
-      return 0
-    end
-  end
-
-  function CanFuelBeUsed(y, f, r)
-    temp = sum(Params.InputActivityRatio[r,t,f,m,y]*
-    Params.TotalAnnualMaxCapacity[r,t,y] *
-    SumCapacityFactor[r,t,y] *
-    Params.AvailabilityFactor[r,t,y] *
-    Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
-    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] for m ∈ 𝓜 for t ∈ 𝓣)
-    if (!ismissing(temp)) && (temp > 0)
-      return 1
-    else
-      return 0
-    end
-  end
-
-  function CanFuelBeUsedInTimeslice(y, l, f, r)
-    temp = sum(Params.InputActivityRatio[r,t,f,m,y]*
-    Params.TotalAnnualMaxCapacity[r,t,y] *
-    Params.CapacityFactor[r,t,l,y] *
-    Params.AvailabilityFactor[r,t,y] *
-    Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
-    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] for m ∈ 𝓜 for t ∈ 𝓣)
-    if (!ismissing(temp)) && (temp > 0)
-      return 1
-    else
-      return 0
-    end
-  end
-
   CanFuelBeUsedOrDemanded = JuMP.Containers.DenseAxisArray(zeros(length(𝓨), length(𝓕), length(𝓡)), 𝓨, 𝓕, 𝓡)
   for y ∈ 𝓨 for f ∈ 𝓕 for r ∈ 𝓡
     temp = (isempty(LoopSetInput[(r,f,y)]) ? 0 : sum(Params.InputActivityRatio[r,t,f,m,y]*
@@ -134,35 +78,6 @@ function compute_derived(ctx::ModelContext)
       CanFuelBeUsedOrDemanded[y,f,r] = 1
     end
   end end end
-
-  function CanFuelBeProducedByTech(y, f, r,t)
-    temp = sum(Params.OutputActivityRatio[r,t,f,m,y]*
-    Params.TotalAnnualMaxCapacity[r,t,y] *
-    SumCapacityFactor[r,t,y] *
-    Params.AvailabilityFactor[r,t,y] *
-    Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
-    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] for m ∈ 𝓜)
-    if (!ismissing(temp)) && (temp > 0)
-      return 1
-    else
-      return 0
-    end
-  end
-
-  function CanFuelBeProducedByModeByTech(y, f, r,t,m)
-    temp = Params.OutputActivityRatio[r,t,f,m,y]*
-    Params.TotalAnnualMaxCapacity[r,t,y] *
-    SumCapacityFactor[r,t,y] *
-    Params.AvailabilityFactor[r,t,y] *
-    Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
-    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y]
-    if (!ismissing(temp)) && (temp > 0)
-      return 1
-    else
-      return 0
-    end
-  end
-
 
   CanFuelBeProduced = JuMP.Containers.DenseAxisArray(zeros(length(𝓨), length(𝓕), length(𝓡)), 𝓨, 𝓕, 𝓡)
   for y ∈ 𝓨 for f ∈ 𝓕 for r ∈ 𝓡
@@ -177,20 +92,6 @@ function compute_derived(ctx::ModelContext)
     end
   end end end
 
-  function CanFuelBeProducedInTimeslice(y, l, f, r)
-    temp = sum(Params.OutputActivityRatio[r,t,f,m,y]*
-    Params.TotalAnnualMaxCapacity[r,t,y] *
-    Params.CapacityFactor[r,t,l,y] *
-    Params.AvailabilityFactor[r,t,y] *
-    Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
-    Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] for m ∈ 𝓜 for t ∈ 𝓣)
-    if (!ismissing(temp)) && (temp > 0)
-      return 1
-    else
-      return 0
-    end
-  end
-
   # A fuel that can be used/demanded but not produced is time-independent (derived
   # base). On top of that, the per-fuel data tag Par_TagTimeIndependentFuel marks
   # additional fuels as time-independent — replacing the old hard-coded
@@ -202,20 +103,6 @@ function compute_derived(ctx::ModelContext)
     end
   end
 
-  IgnoreFuel = JuMP.Containers.DenseAxisArray(zeros(length(𝓨), length(𝓕), length(𝓡)), 𝓨, 𝓕, 𝓡)
-  for y ∈ 𝓨 for f ∈ 𝓕 for r ∈ 𝓡
-    if CanFuelBeUsedOrDemanded[y,f,r] == 1 && CanFuelBeProduced[y,f,r] == 0
-      IgnoreFuel[y,f,r] = 1
-    end
-  end end end
-
-  function PureDemandFuel(y, f, r);
-    if CanFuelBeUsed(y,f,r) == 0 && Params.SpecifiedAnnualDemand[r,f,y] > 0
-      return 1
-    else
-      return 0
-    end
-  end
   print("IgnoreFuel : ",Dates.now()-start,"\n")
 
   return (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
