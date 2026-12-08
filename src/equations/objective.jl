@@ -9,9 +9,7 @@ function add_objective!(ctx::ModelContext)
   # Objective Function #
   ######################
 
-  if !(Switch.switch_dispatch isa NoDispatch)
-    DummyEmissionInfeasibility = @variable(model, DummyEmissionInfeasibility[𝓨,𝓔,𝓡] >=0, container=DenseArray)
-  end
+  declare_emission_slack!(Switch.switch_dispatch, ctx)
 
   start=Dates.now()
 
@@ -23,9 +21,26 @@ function add_objective!(ctx::ModelContext)
   + (Switch.switch_base_year_bounds_debugging == 1 ? sum(Vars.BaseYearBounds_TooLow[r,t,f,y]*1000 for y ∈ 𝓨 for r ∈ 𝓡 for (t,f) ∈ Maps.Set_Tech_FuelOut) : 0)
   + (Switch.switch_base_year_bounds_debugging == 1 ? sum(Vars.HeatingSlack[r,y]*1000 for r ∈ 𝓡 for y ∈ 𝓨) : 0)
   - sum(Vars.DiscountedSalvageValueTransmission[y,r] for y ∈ 𝓨 for r ∈ 𝓡)
-  + (Switch.switch_dispatch isa NoDispatch ? 0 : sum(DummyEmissionInfeasibility[y,e,r] * 99999 for y ∈ 𝓨 for r ∈ 𝓡 for e ∈ 𝓔)))
+  + emission_slack_cost(Switch.switch_dispatch, model, 𝓨, 𝓡, 𝓔))
   print("Cstr: Cost : ",Dates.now()-start,"\n")
 
 
   return nothing
 end
+
+# Emission slack of the dispatch runs: a variable DummyEmissionInfeasibility[y,e,r], penalised in
+# the objective and subtracted from the annual emissions (E6). Investment runs have none.
+"""Declare the emission slack variable (dispatch runs only)."""
+declare_emission_slack!(::NoDispatch, ::ModelContext) = nothing
+function declare_emission_slack!(::AbstractDispatchType, ctx::ModelContext)
+  @unpack_model ctx
+    DummyEmissionInfeasibility = @variable(model, DummyEmissionInfeasibility[𝓨,𝓔,𝓡] >=0, container=DenseArray)
+  return nothing
+end
+"""Objective term of the emission slack: 0 in investment runs."""
+emission_slack_cost(::NoDispatch, model, 𝓨, 𝓡, 𝓔) = 0
+emission_slack_cost(::AbstractDispatchType, model, 𝓨, 𝓡, 𝓔) =
+  sum(model[:DummyEmissionInfeasibility][y,e,r] * 99999 for y ∈ 𝓨 for r ∈ 𝓡 for e ∈ 𝓔)
+"""The emission slack in E6: 0 in investment runs."""
+emission_slack(::NoDispatch, DummyEmissionInfeasibility, y, e, r) = 0
+emission_slack(::AbstractDispatchType, DummyEmissionInfeasibility, y, e, r) = DummyEmissionInfeasibility[y,e,r]

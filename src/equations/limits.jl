@@ -29,7 +29,18 @@ function add_total_capacity_limits!(ctx::ModelContext, d, cs)
   # "no upper limit" (matches TCC1 convention); 0 lower limit is inert.
   # Group limits only bind investment runs; in a region-restricted dispatch they
   # can be spuriously infeasible, so skip them outside the NoDispatch path.
-  if Switch.switch_dispatch isa NoDispatch
+  add_group_capacity_limits!(Switch.switch_dispatch, ctx)
+  print("Cstr: Tot. Cap. : ",Dates.now()-start,"\n")
+
+  return nothing
+end
+
+"""
+TCC3-TCC5: group capacity limits, investment runs only (`NoDispatch`): in a region-restricted dispatch they can be spuriously infeasible.
+"""
+add_group_capacity_limits!(::AbstractDispatchType, ::ModelContext) = nothing
+function add_group_capacity_limits!(::NoDispatch, ctx::ModelContext)
+  @unpack_model ctx
   for (ts, techs) ∈ Params.Tags.TagTechnologyToSubsets
     techs_in_subset = intersect(techs, 𝓣)
     isempty(techs_in_subset) && continue
@@ -61,9 +72,6 @@ function add_total_capacity_limits!(ctx::ModelContext, d, cs)
       end
     end
   end
-  end
-  print("Cstr: Tot. Cap. : ",Dates.now()-start,"\n")
-
   return nothing
 end
 
@@ -108,7 +116,7 @@ function add_new_capacity_limits!(ctx::ModelContext, d, cs)
 end
 
 """
-AAC1-AAC3: annual activity.
+AAC1-AAC3: annual activity; AAC4-AAC6 via add_production_limits!.
 """
 function add_annual_activity_limits!(ctx::ModelContext, d, cs)
   @unpack_model ctx
@@ -136,25 +144,32 @@ function add_annual_activity_limits!(ctx::ModelContext, d, cs)
     end
   end end end
 
-  # AAC4-AAC6: limits on the annual production of one fuel by one technology, wherever the data
-  # sets one (an absolute maximum or minimum, or a maximum share of the region's demand for that
-  # fuel). Investment model only, as the scenario code they replace.
-  if Switch.switch_dispatch isa NoDispatch
-    for (r,t,f,y) ∈ _entries(<(999999), Params.TotalAnnualMaxProduction)
-      @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] <= Params.TotalAnnualMaxProduction[r,t,f,y],
-      base_name="AAC4_TotalAnnualMaxProduction|$(y)|$(t)|$(f)|$(r)")
-    end
-    for (r,t,f,y) ∈ _entries(>(0), Params.TotalAnnualMinProduction)
-      @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] >= Params.TotalAnnualMinProduction[r,t,f,y],
-      base_name="AAC5_TotalAnnualMinProduction|$(y)|$(t)|$(f)|$(r)")
-    end
-    for (r,t,f,y) ∈ _entries(<(999999), Params.MaxProductionShareOfDemand)
-      @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] <= Params.SpecifiedAnnualDemand[r,f,y]*Params.MaxProductionShareOfDemand[r,t,f,y],
-      base_name="AAC6_MaxProductionShareOfDemand|$(y)|$(t)|$(f)|$(r)")
-    end
-  end
+  add_production_limits!(Switch.switch_dispatch, ctx)
   print("Cstr: Annual. Activity : ",Dates.now()-start,"\n")
 
+  return nothing
+end
+
+"""
+AAC4-AAC6: limits on the annual production of one fuel by one technology, wherever the data sets
+one (an absolute maximum or minimum, or a maximum share of the region's demand for that fuel).
+Investment runs only (`NoDispatch`), as the scenario code they replace.
+"""
+add_production_limits!(::AbstractDispatchType, ::ModelContext) = nothing
+function add_production_limits!(::NoDispatch, ctx::ModelContext)
+  @unpack_model ctx
+  for (r,t,f,y) ∈ _entries(<(999999), Params.TotalAnnualMaxProduction)
+    @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] <= Params.TotalAnnualMaxProduction[r,t,f,y],
+    base_name="AAC4_TotalAnnualMaxProduction|$(y)|$(t)|$(f)|$(r)")
+  end
+  for (r,t,f,y) ∈ _entries(>(0), Params.TotalAnnualMinProduction)
+    @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] >= Params.TotalAnnualMinProduction[r,t,f,y],
+    base_name="AAC5_TotalAnnualMinProduction|$(y)|$(t)|$(f)|$(r)")
+  end
+  for (r,t,f,y) ∈ _entries(<(999999), Params.MaxProductionShareOfDemand)
+    @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] <= Params.SpecifiedAnnualDemand[r,f,y]*Params.MaxProductionShareOfDemand[r,t,f,y],
+    base_name="AAC6_MaxProductionShareOfDemand|$(y)|$(t)|$(f)|$(r)")
+  end
   return nothing
 end
 

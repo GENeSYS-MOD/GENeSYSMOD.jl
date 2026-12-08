@@ -91,6 +91,20 @@ opts(; kw...) = G.model_options(legacy(; kw...))
                 @test hasmethod(G.add_ccs_limits!, Tuple{D, S, ctx})
             end
         end
+        # blocks and terms selected by the dispatch type alone
+        for D in concrete(G.AbstractDispatchType)
+            @test hasmethod(G.add_group_capacity_limits!, Tuple{D, ctx})
+            @test hasmethod(G.add_production_limits!, Tuple{D, ctx})
+            @test hasmethod(G.add_trade_capacity_accumulation!, Tuple{D, ctx, Any})
+            @test hasmethod(G.add_re_target_path!, Tuple{D, ctx, Any, Any, Any})
+            @test hasmethod(G.add_storage_capacity_links!, Tuple{D, ctx, Any, Any, Any})
+            @test hasmethod(G.add_modal_split!, Tuple{D, ctx, Any})
+            @test hasmethod(G.declare_emission_slack!, Tuple{D, ctx})
+            @test hasmethod(G.emission_slack_cost, Tuple{D, Any, Any, Any, Any})
+            @test hasmethod(G.emission_slack, Tuple{D, Any, Any, Any, Any})
+            @test hasmethod(G.trade_storage_ratio, Tuple{D, Vararg{Any, 5}})
+            @test hasmethod(G.dh_period_share, Tuple{D, Vararg{Any, 5}})
+        end
         amb = Test.detect_ambiguities(GENeSYSMOD; recursive=true)
         @test isempty(filter(a -> parentmodule(a[1]) === GENeSYSMOD || parentmodule(a[2]) === GENeSYSMOD, amb))
     end

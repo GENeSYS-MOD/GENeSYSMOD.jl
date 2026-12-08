@@ -45,7 +45,7 @@ function add_emissions!(ctx::ModelContext, d, cs)
   for e ∈ 𝓔
     for y ∈ 𝓨
       for r ∈ 𝓡
-        @constraint(model, sum(Vars.AnnualTechnologyEmission[y,t,e,r] for t ∈ 𝓣) - (Switch.switch_dispatch isa NoDispatch ? 0 : DummyEmissionInfeasibility[y,e,r]) == Vars.AnnualEmissions[y,e,r],
+        @constraint(model, sum(Vars.AnnualTechnologyEmission[y,t,e,r] for t ∈ 𝓣) - emission_slack(Switch.switch_dispatch, DummyEmissionInfeasibility, y, e, r) == Vars.AnnualEmissions[y,e,r],
         base_name="E6_AnnualEmissionsAccounting|$(y)|$(e)|$(r)")
 
         # Only emit the limit constraint when a real limit is set; the 999999

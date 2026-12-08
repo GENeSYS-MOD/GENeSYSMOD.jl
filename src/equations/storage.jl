@@ -23,10 +23,10 @@ function add_storage!(ctx::ModelContext, d, cs)
     @constraint(model,
     sum((sum(Vars.RateOfActivity[𝓨[i],l,t,m,r] * Params.TechnologyToStorage[t,s,m,𝓨[i]] * Params.YearSplit[l,𝓨[i]] for (t,m) ∈ charge_tm[s] if Params.TechnologyToStorage[t,s,m,𝓨[i]]>0)
               - sum(Vars.RateOfActivity[𝓨[i],l,t,m,r] / Params.TechnologyFromStorage[t,s,m,𝓨[i]] * Params.YearSplit[l,𝓨[i]] for (t,m) ∈ discharge_tm[s] if Params.TechnologyFromStorage[t,s,m,𝓨[i]]>0)) for l ∈ 𝓛)
-              - sum((s == "S_Trade_Storage_$f" && Switch.switch_dispatch isa OneNodeStorage ? storage_ratio[𝓨[i],f,r] : 0) for f ∈ 𝓕 if Params.Tags.TagCanFuelBeTraded[f] != 0) == 0,
+              - sum(trade_storage_ratio(Switch.switch_dispatch, storage_ratio, s, f, 𝓨[i], r) for f ∈ 𝓕 if Params.Tags.TagCanFuelBeTraded[f] != 0) == 0,
               base_name="S3_StorageRefilling|$(r)|$(s)|$(𝓨[i])")
 
-    @constraint(model, Vars.StorageLevelYearStart[s,𝓨[i],r] + sum((s == "S_Trade_Storage_$f" && Switch.switch_dispatch isa OneNodeStorage ? storage_ratio[𝓨[i],f,r] : 0) for f ∈ 𝓕 if Params.Tags.TagCanFuelBeTraded[f] != 0) ==  Vars.StorageLevelYearFinish[s,𝓨[i],r],
+    @constraint(model, Vars.StorageLevelYearStart[s,𝓨[i],r] + sum(trade_storage_ratio(Switch.switch_dispatch, storage_ratio, s, f, 𝓨[i], r) for f ∈ 𝓕 if Params.Tags.TagCanFuelBeTraded[f] != 0) ==  Vars.StorageLevelYearFinish[s,𝓨[i],r],
     base_name="S4_StorageLevelYearFinish|$(s)|$(𝓨[i])|$(r)")
 
     for j ∈ eachindex(𝓛)
@@ -89,7 +89,19 @@ function add_storage!(ctx::ModelContext, d, cs)
         end end
       end
     end
-    if Switch.switch_dispatch isa NoDispatch
+    add_storage_capacity_links!(Switch.switch_dispatch, ctx, s, i, charge_tm)
+  end end
+  print("Cstr: Storage 1 : ",Dates.now()-start,"\n")
+
+  return nothing
+end
+
+"""
+S1_jl, S7a, S7b, S8, S9: storage capacity from its vintages, the energy-to-power ratio band and the data's duration limits of storage `s` in model year `i`, investment runs only (`NoDispatch`); dispatch runs fix the storage capacities instead.
+"""
+add_storage_capacity_links!(::AbstractDispatchType, ::ModelContext, _, _, _) = nothing
+function add_storage_capacity_links!(::NoDispatch, ctx::ModelContext, s, i, charge_tm)
+  @unpack_model ctx
         for r ∈ 𝓡
             @constraint(model, Vars.TotalStorageCapacityAnnual[s,𝓨[i],r] == (sum(Vars.NewStorageCapacity[s,yy,r] for yy ∈ 𝓨 if (Params.OperationalLifeStorage[s] >= 𝓨[i]-yy && 𝓨[i]-yy >= 0)) + Params.ResidualStorageCapacity[r,s,𝓨[i]]),
             base_name="S1_jl_TotalStorageCapacityAnnual|$(s)|$(𝓨[i])|$(r)")
@@ -115,9 +127,12 @@ function add_storage!(ctx::ModelContext, d, cs)
                 end
             end
         end
-    end
-  end end
-  print("Cstr: Storage 1 : ",Dates.now()-start,"\n")
-
   return nothing
 end
+
+"""
+Trade-storage term of storage `s` and fuel `f` in S3 and S4: the OneNodeStorage dispatch adds the
+region's net trade of `f` as a storage ratio to `S_Trade_Storage_<f>`; 0 in every other run.
+"""
+trade_storage_ratio(::OneNodeStorage, storage_ratio, s, f, y, r) = s == "S_Trade_Storage_$f" ? storage_ratio[y,f,r] : 0
+trade_storage_ratio(::AbstractDispatchType, storage_ratio, s, f, y, r) = 0

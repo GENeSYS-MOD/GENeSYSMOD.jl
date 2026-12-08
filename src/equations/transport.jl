@@ -10,7 +10,20 @@ function add_transport!(ctx::ModelContext, d, cs)
   (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology) = cs
   ######### Transportation Equations #############
   start=Dates.now()
-  if Switch.switch_dispatch isa TwoNodes
+  add_modal_split!(Switch.switch_dispatch, ctx, d)
+
+  print("Cstr: transport: ",Dates.now()-start,"\n")
+  return nothing
+end
+
+"""
+T1-T3 for the TwoNodes dispatch: the demand split of the "Rest" region is the sum over all other
+regions (from `Params_full`).
+"""
+function add_modal_split!(::TwoNodes, ctx::ModelContext, d)
+  @unpack_model ctx
+  (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
+     fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
     for y ∈ 𝓨
       for f ∈ intersect(Sets.Fuel, Params.Tags.TagFuelToSubsets["TransportFuels"])
           for l ∈ 𝓛 for mt ∈ 𝓜𝓽
@@ -52,7 +65,16 @@ function add_transport!(ctx::ModelContext, d, cs)
         JuMP.fix(Vars.ProductionSplitByModalType["MT_PSNG_RAIL_CONV",l,r,"Mobility_Freight",y], 0; force=true)
       end end
     end
-  else
+  return nothing
+end
+
+"""
+T1-T3: modal split of the transport demand by region (every run but TwoNodes).
+"""
+function add_modal_split!(::AbstractDispatchType, ctx::ModelContext, d)
+  @unpack_model ctx
+  (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
+     fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
     for r ∈ 𝓡 for y ∈ 𝓨
       for f ∈ intersect(Sets.Fuel, Params.Tags.TagFuelToSubsets["TransportFuels"])
         if Params.SpecifiedAnnualDemand[r,f,y] != 0
@@ -92,8 +114,5 @@ function add_transport!(ctx::ModelContext, d, cs)
         JuMP.fix(Vars.ProductionSplitByModalType["MT_PSNG_RAIL_CONV",l,r,"Mobility_Freight",y], 0; force=true)
       end
     end end
-  end
-
-  print("Cstr: transport: ",Dates.now()-start,"\n")
   return nothing
 end

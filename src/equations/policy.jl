@@ -54,16 +54,24 @@ function add_re_targets!(ctx::ModelContext, d, cs)
         Params.REMinProductionTarget[r,f,𝓨[i]]*sum(Vars.RateOfActivity[𝓨[i],l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,𝓨[i]]*Params.YearSplit[l,𝓨[i]] for l ∈ 𝓛 for (t,m) ∈ LoopSetOutput[(r,f,𝓨[i])])*Params.Tags.RETagFuel[r,f,𝓨[i]] <= Vars.TotalREProductionAnnual[𝓨[i],r,f],
         base_name="RE2_AnnualREProductionLowerLimit|$(𝓨[i])|$(r)|$(f)")
 
-        if Switch.switch_dispatch isa NoDispatch
+        add_re_target_path!(Switch.switch_dispatch, ctx, i, f, r)
+    end
+  end end end
+  print("Cstr: RE target : ",Dates.now()-start,"\n")
+
+  return nothing
+end
+
+"""
+RE3: the renewable production of fuel `f` in region `r` follows its demand growth from model year `i-1` to `i`, investment runs only (`NoDispatch`).
+"""
+add_re_target_path!(::AbstractDispatchType, ::ModelContext, _, _, _) = nothing
+function add_re_target_path!(::NoDispatch, ctx::ModelContext, i, f, r)
+  @unpack_model ctx
             if (𝓨[i]> Switch.StartYear) && (Params.SpecifiedAnnualDemand[r,f,𝓨[i]]>0) && (Params.SpecifiedAnnualDemand[r,f,𝓨[i-1]]>0)
                 @constraint(model,
                 Vars.TotalREProductionAnnual[𝓨[i],r,f] >= Vars.TotalREProductionAnnual[𝓨[i-1],r,f]*((Params.SpecifiedAnnualDemand[r,f,𝓨[i]]/Params.SpecifiedAnnualDemand[r,f,𝓨[i-1]])),
                 base_name="RE3_RETargetPath|$(𝓨[i])|$(r)|$(f)")
             end
-        end
-    end
-  end end end
-  print("Cstr: RE target : ",Dates.now()-start,"\n")
-
   return nothing
 end

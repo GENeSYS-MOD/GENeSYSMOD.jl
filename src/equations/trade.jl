@@ -29,28 +29,7 @@ function add_trade_capacities!(ctx::ModelContext, d, cs)
       end
     end =#
 
-    if Switch.switch_dispatch isa NoDispatch
-      for (f,r,rr) ∈ Maps.Set_Fuel_Regions
-        if 𝓨[i] == Switch.StartYear
-          @constraint(model, Vars.TotalTradeCapacity[𝓨[i],f,r,rr] == Params.TradeCapacity[r,rr,f,𝓨[i]], base_name="TrC2a_TotalTradeCapacityStartYear|$(𝓨[i])|$(f)|$(r)|$(rr)")
-        elseif 𝓨[i] > Switch.StartYear
-          @constraint(model, Vars.TotalTradeCapacity[𝓨[i],f,r,rr] == Vars.TotalTradeCapacity[𝓨[i-1],f,r,rr] + Vars.NewTradeCapacity[𝓨[i],f,r,rr] + Params.CommissionedTradeCapacity[r,rr,f,𝓨[i]],
-          base_name="TrC2b_TotalTradeCapacity|$(𝓨[i])|$(f)|$(r)|$(rr)")
-        end
-        if f == "Power" && i > 1 && Params.GrowthRateTradeCapacity[r,rr,f,𝓨[i]] > 0
-          @constraint(model, (Params.GrowthRateTradeCapacity[r,rr,f,𝓨[i]]*YearlyDifferenceMultiplier(𝓨[i],Sets))*Vars.TotalTradeCapacity[𝓨[i-1],f,r,rr] >= Vars.NewTradeCapacity[𝓨[i],f,r,rr],
-          base_name="TrC3_NewTradeCapacityLimitPowerLines|$(𝓨[i])|Power|$(r)|$(rr)")
-        end
-        # TrC8: from the year the data gives on, the trade capacity r -> rr equals rr -> r
-        # (one direction per pair is enough; a pair given both ways with the same year is built once)
-        y0 = Params.TradeCapConvergenceYear[r,rr,f]
-        if y0 > 0 && 𝓨[i] >= y0 && !(rr < r && Params.TradeCapConvergenceYear[rr,r,f] == y0) &&
-            (f,rr,r) ∈ Maps.Set_Fuel_Regions
-          @constraint(model, Vars.TotalTradeCapacity[𝓨[i],f,r,rr] == Vars.TotalTradeCapacity[𝓨[i],f,rr,r],
-          base_name="TrC8_TradeCapacityConvergence|$(𝓨[i])|$(f)|$(r)|$(rr)")
-        end
-      end
-    end
+    add_trade_capacity_accumulation!(Switch.switch_dispatch, ctx, i)
 
     ### Trade Capacities for H2 and Natural Gas, when initially no capacities existed, so that the model has the ability to build additional capacities
     if i > 1
@@ -101,6 +80,35 @@ function add_trade_capacities!(ctx::ModelContext, d, cs)
   end
 
 
+  return nothing
+end
+
+"""
+TrC2a, TrC2b, TrC3: trade capacity accumulation and power-line growth limit of model year `i`, investment runs only (`NoDispatch`); dispatch runs fix the trade capacities instead.
+"""
+add_trade_capacity_accumulation!(::AbstractDispatchType, ::ModelContext, _) = nothing
+function add_trade_capacity_accumulation!(::NoDispatch, ctx::ModelContext, i)
+  @unpack_model ctx
+      for (f,r,rr) ∈ Maps.Set_Fuel_Regions
+        if 𝓨[i] == Switch.StartYear
+          @constraint(model, Vars.TotalTradeCapacity[𝓨[i],f,r,rr] == Params.TradeCapacity[r,rr,f,𝓨[i]], base_name="TrC2a_TotalTradeCapacityStartYear|$(𝓨[i])|$(f)|$(r)|$(rr)")
+        elseif 𝓨[i] > Switch.StartYear
+          @constraint(model, Vars.TotalTradeCapacity[𝓨[i],f,r,rr] == Vars.TotalTradeCapacity[𝓨[i-1],f,r,rr] + Vars.NewTradeCapacity[𝓨[i],f,r,rr] + Params.CommissionedTradeCapacity[r,rr,f,𝓨[i]],
+          base_name="TrC2b_TotalTradeCapacity|$(𝓨[i])|$(f)|$(r)|$(rr)")
+        end
+        if f == "Power" && i > 1 && Params.GrowthRateTradeCapacity[r,rr,f,𝓨[i]] > 0
+          @constraint(model, (Params.GrowthRateTradeCapacity[r,rr,f,𝓨[i]]*YearlyDifferenceMultiplier(𝓨[i],Sets))*Vars.TotalTradeCapacity[𝓨[i-1],f,r,rr] >= Vars.NewTradeCapacity[𝓨[i],f,r,rr],
+          base_name="TrC3_NewTradeCapacityLimitPowerLines|$(𝓨[i])|Power|$(r)|$(rr)")
+        end
+        # TrC8: from the year the data gives on, the trade capacity r -> rr equals rr -> r
+        # (one direction per pair is enough; a pair given both ways with the same year is built once)
+        y0 = Params.TradeCapConvergenceYear[r,rr,f]
+        if y0 > 0 && 𝓨[i] >= y0 && !(rr < r && Params.TradeCapConvergenceYear[rr,r,f] == y0) &&
+            (f,rr,r) ∈ Maps.Set_Fuel_Regions
+          @constraint(model, Vars.TotalTradeCapacity[𝓨[i],f,r,rr] == Vars.TotalTradeCapacity[𝓨[i],f,rr,r],
+          base_name="TrC8_TradeCapacityConvergence|$(𝓨[i])|$(f)|$(r)|$(rr)")
+        end
+      end
   return nothing
 end
 
