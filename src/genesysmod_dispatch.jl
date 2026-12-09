@@ -17,6 +17,15 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
         switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1,dispatch_week=nothing,
         switch_errorcheck=2, switch_results_db=0, switch_endogenous_specifieddemandforecasting=1)
 
+    if switch_dispatch isa PowerSectorDispatch
+        return genesysmod_build_model_power_dispatch(switch_dispatch; year=year,
+            model_region=model_region, data_base_region=data_base_region, data_file=data_file,
+            hourly_data_file=hourly_data_file, emissionPathway=emissionPathway,
+            emissionScenario=emissionScenario, inputdir=inputdir, resultdir=resultdir,
+            switch_raw_results=switch_raw_results, extr_str_results=extr_str_results,
+            dispatch_week=dispatch_week)
+    end
+
     elmod_daystep = elmod_nthhour ÷ 24
     elmod_hourstep = elmod_nthhour % 24
     if elmod_daystep != 0 || elmod_hourstep != 1
@@ -137,7 +146,9 @@ end
 
 """
 Run the simple dispatch model. A previous run is necessary to allow to read in investment
-decisions. For information about the switches, refer to the datastructure documentation
+decisions. For information about the switches, refer to the datastructure documentation.
+With `switch_dispatch = PowerSectorDispatch()` the power sector dispatch of all regions is run
+instead (see `genesysmod_power_dispatch`); it only uses the data, result and solver keywords.
 """
 function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DNLPsolver, year=2018,
         model_region="minimal", data_base_region="DE", data_file="Data_Europe_openENTRANCE_technoFriendly_combined_v00_kl_21_03_2022_new",
@@ -151,7 +162,18 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
         switch_employment_calculation = 0, switch_endogenous_employment = 0, employment_data_file = "",
         elmod_dunkelflaute = 0, switch_raw_results = CSVResult(), switch_processed_results = 1, switch_LCOE_calc=0,
         switch_dispatch = OneNodeSimple("DE"), extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",
-        switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1, dispatch_week=nothing, solver_log=true, solver_attr=Dict())
+        switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1, dispatch_week=nothing, solver_log=true, solver_attr=Dict(),
+        switch_results_db=0)
+
+    if switch_dispatch isa PowerSectorDispatch
+        return genesysmod_power_dispatch(switch_dispatch; solver=solver, year=year,
+            model_region=model_region, data_base_region=data_base_region, data_file=data_file,
+            hourly_data_file=hourly_data_file, threads=threads, emissionPathway=emissionPathway,
+            emissionScenario=emissionScenario, inputdir=inputdir, resultdir=resultdir,
+            switch_raw_results=switch_raw_results, extr_str_results=extr_str_results,
+            extr_str_dispatch=extr_str_dispatch, dispatch_week=dispatch_week,
+            solver_log=solver_log, solver_attr=solver_attr, switch_results_db=switch_results_db)
+    end
 
     starttime= Dates.now()
 
@@ -180,7 +202,7 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
     switch_LCOE_calc=switch_LCOE_calc,
     switch_dispatch=switch_dispatch, switch_reserve = switch_reserve,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
-    switch_iis=switch_iis,dispatch_week=dispatch_week);
+    switch_iis=switch_iis,dispatch_week=dispatch_week, switch_results_db=switch_results_db);
     Sets = case["Sets"]
     Params = case["Params"]
     Vars = case["Vars"]
