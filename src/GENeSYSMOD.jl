@@ -50,6 +50,7 @@ export genesysmod_build_model, genesysmod_build_model_dispatch
 export NoInfeasibilityTechs, WithInfeasibilityTechs # for use with the switch infeasibility_techs
 export OneNodeSimple, TwoNodes, OneNodeStorage
 export NoRawResult, CSVResult, TXTResult, TXTandCSV
+export CCSMarketShareGrowth, CCSStorageBuildOut # for use with the switch switch_ccs_growth
 export update_and_process_data, fetch_data_release
 export release_dbs, retry_db_writes
 

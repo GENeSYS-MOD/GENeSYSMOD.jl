@@ -88,7 +88,8 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
     switch_errorcheck,
     switch_results_db,
     switch_endogenous_specifieddemandforecasting,
-    "none") # project_scenario: the dispatch build applies no scenario data
+    "none", # project_scenario: the dispatch build applies no scenario data
+    CCSMarketShareGrowth(), 2021) # CCS growth settings: no investment in the dispatch build
 
     starttime= Dates.now()
     model= JuMP.Model()

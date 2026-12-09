@@ -19,7 +19,8 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
     switch_reserve=0,switch_base_year_bounds_debugging=0, switch_errorcheck=2, switch_results_db=0,
     switch_endogenous_specifieddemandforecasting=1,
     extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",switch_iis=1,
-    project_scenario="none")
+    project_scenario="none",
+    switch_ccs_growth=CCSMarketShareGrowth(), ccs_start_year=2021)
 
     if elmod_nthhour != 0 && (elmod_daystep !=0 || elmod_hourstep !=0)
         @warn "Both elmod_nthhour and elmod_daystep/elmod_hourstep are defined.
@@ -95,7 +96,9 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
     switch_errorcheck,
     switch_results_db,
     switch_endogenous_specifieddemandforecasting,
-    project_scenario)
+    project_scenario,
+    switch_ccs_growth,
+    ccs_start_year)
 
     model= JuMP.Model()
 
@@ -199,7 +202,8 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     switch_reserve=0,switch_base_year_bounds_debugging=0, switch_errorcheck=2, switch_results_db=0,
     switch_endogenous_specifieddemandforecasting=1,
     extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",switch_iis=1, solver_log=true, solver_attr=Dict(),
-    switch_test_data_load=0, switch_dump_input_data=0, project_scenario="none")
+    switch_test_data_load=0, switch_dump_input_data=0, project_scenario="none",
+    switch_ccs_growth=CCSMarketShareGrowth(), ccs_start_year=2021)
 
     starttime = Dates.now()
 
@@ -230,7 +234,8 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     switch_reserve=switch_reserve, switch_errorcheck=switch_errorcheck, switch_results_db=switch_results_db,
     switch_endogenous_specifieddemandforecasting=switch_endogenous_specifieddemandforecasting,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
-    switch_iis=switch_iis, project_scenario=project_scenario);
+    switch_iis=switch_iis, project_scenario=project_scenario,
+    switch_ccs_growth=switch_ccs_growth, ccs_start_year=ccs_start_year);
     t_build_end = Dates.now()
     Sets = case["Sets"]
     Params = case["Params"]
