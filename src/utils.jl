@@ -95,34 +95,12 @@ function convert_jump_container_to_df(var::Dict;
 end
 
 """
-Creates DenseAxisArrays containing the input parameters to the model considering hierarchy
-with base region data and world data.
-
-The function creates a DenseAxisArray for a given parameter indexed by the given sets. The
-values are intialized to 0. If copy world is true, the value for the region world are copied.
-If inherit_base_world is 1, missing data will be fetched from the base region if they exist
-and again from the world region if necessary.
+Creates a DenseAxisArray holding the input parameter of sheet `tab_name`, indexed by the given
+sets (`els`). Entries without a row in the sheet are 0. Values are used as they are in the data:
+filling regions from the base region or from `World` is done by the data pipeline
+(GENeSYS_MOD.data), as in the GAMS model, not when reading.
 """
-# Fill empty (== sentinel) entries of every region from base_region, then "World".
-# Region must be dimension 1 of A. Pure value copies on A.data slices — replaces
-# the former O(R × rest-of-dims) Iterators.product scan with per-region broadcasts.
-function _inherit_base_world!(A, els, base_region, sentinel)
-    regions = collect(els[1])
-    rb = findfirst(==(base_region), regions)
-    rw = findfirst(==("World"), regions)
-    rest = ntuple(_ -> Colon(), ndims(A.data) - 1)
-    base  = @view A.data[rb, rest...]
-    world = @view A.data[rw, rest...]
-    fillv = ifelse.(base .!= sentinel, base, ifelse.(world .!= sentinel, world, sentinel))
-    for ri in axes(A.data, 1)
-        (ri == rb || ri == rw) && continue
-        s = @view A.data[ri, rest...]
-        s .= ifelse.(s .== sentinel, fillv, s)
-    end
-    return A
-end
-
-function create_daa(in_data::XLSX.XLSXFile, tab_name, els...;inherit_base_world=false,copy_world=false, base_region="DE") # els contains the Sets, col_names is the name of the columns in the df as symbols
+function create_daa(in_data::XLSX.XLSXFile, tab_name, els...) # els contains the Sets, col_names is the name of the columns in the df as symbols
     df = DataFrame(XLSX.gettable(in_data[tab_name];first_row=1))
     # Initialize all combinations to zero:
     A = JuMP.Containers.DenseAxisArray(
@@ -139,32 +117,6 @@ function create_daa(in_data::XLSX.XLSXFile, tab_name, els...;inherit_base_world=
             A[r[1:end-1]...] = val
         end
     end
-    # Fill other values using base region / World, operating on .data slices
-    # (region is dimension 1) instead of a full Iterators.product scan
-    if inherit_base_world
-        _inherit_base_world!(A, els, base_region, 0.0)
-    end
-    if copy_world
-        rw = findfirst(==("World"), collect(els[1]))
-        world = A.data[rw:rw, ntuple(_ -> Colon(), ndims(A.data)-1)...]
-        A.data .= world
-    end
-    #if tab_name == "Par_CapacityToActivityUnit"
-        #for x in Base.Iterators.product(els...)
-            #if A[base_region, x[2:end]...] != 0.0
-            #    A[x...] = A[base_region, x[2:end]...]
-            #elseif A["World", x[2:end]...] != 0.0
-            #    A[x...] = A["World", x[2:end]...]
-            #else
-            #    A[x...] = 0.0
-            #end
-        #end
-    #end
-    if tab_name == "Par_EmissionsPenalty"
-        rb = findfirst(==(base_region), collect(els[1]))
-        base = A.data[rb:rb, ntuple(_ -> Colon(), ndims(A.data)-1)...]
-        A.data .= base
-    end
     return A
 end
 
@@ -177,23 +129,6 @@ function read_subsets(in_data::XLSX.XLSXFile, tab_name)
     end
     return A
 end
-
-#= function create_daa(in_data::XLSX.XLSXFile, tab_name, cdims)
-    df = DataFrame(XLSX.gettable(in_data[tab_name];first_row=1))
-
-    # Initialize all combinations to zero:
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length.([unique(df[:,x]) for x in 1:cdims])...), [unique(df[:,x]) for x in 1:cdims]...)
-    # Fill in values from Excel
-    for r in eachrow(df)
-        try
-            A[r[1:end-1]...] = r.Value
-        catch err
-            @debug err
-        end
-    end
-    return A
-end =#
 
 function create_daa(in_data::DataFrame, tab_name, els...) # els contains the Sets, col_names is the name of the columns in the df as symbols
     df = in_data
@@ -216,9 +151,9 @@ function create_daa(in_data::DataFrame, tab_name, els...) # els contains the Set
 end
 
 """
-Create dense axis array initialized at a given value.
+Create dense axis array initialized at a given value (`init_value` where the sheet has no row).
 """
-function create_daa_init(in_data, tab_name,init_value=0, els...;inherit_base_world=false,copy_world=false, base_region="DE") # els contains the Sets, col_names is the name of the columns in the df as symbols
+function create_daa_init(in_data, tab_name,init_value=0, els...) # els contains the Sets, col_names is the name of the columns in the df as symbols
     df = DataFrame(XLSX.gettable(in_data[tab_name];first_row=1))
     # Initialize all combinations to zero:
     A = JuMP.Containers.DenseAxisArray(
@@ -231,34 +166,6 @@ function create_daa_init(in_data, tab_name,init_value=0, els...;inherit_base_wor
         ismissing(val) && continue
         if all(i -> coalesce(r[i] ∈ axsets[i], false), eachindex(axsets))
             A[r[1:end-1]...] = val
-        end
-    end
-    # Fill other values using base region / World (sentinel = init_value)
-    if inherit_base_world
-        _inherit_base_world!(A, els, base_region, init_value)
-    end
-    if copy_world
-        rw = findfirst(==("World"), collect(els[1]))
-        world = A.data[rw:rw, ntuple(_ -> Colon(), ndims(A.data)-1)...]
-        A.data .= world
-    end
-    #if tab_name == "Par_CapacityToActivityUnit"
-        #for x in Base.Iterators.product(els...)
-            #if A[base_region, x[2:end]...] != init_value
-            #    A[x...] = A[base_region, x[2:end]...]
-            #elseif A["World", x[2:end]...] != init_value
-            #    A[x...] = A["World", x[2:end]...]
-            #else
-            #    A[x...] = init_value
-            #end
-        #end
-    #end
-    if tab_name == "Par_EmissionsPenalty"
-        for x in Base.Iterators.product(els[2:end]...)
-            base_val = A[base_region, x...]
-            for r in els[1]
-                A[r, x...] = base_val
-            end
         end
     end
     return A
