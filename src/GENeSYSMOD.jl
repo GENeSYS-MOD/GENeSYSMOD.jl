@@ -21,7 +21,7 @@ using Downloads
 
 const DenseArray = JuMP.Containers.DenseAxisArray
 
-const LATEST_DATA_VERSION = "v1.0.5"
+const LATEST_DATA_VERSION = "v1.2.0"
 
 include("datastructures.jl")
 include("utils.jl")

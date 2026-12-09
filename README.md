@@ -18,4 +18,4 @@ You can learn more about the Julia implementation and the Julia specific feature
 | Component | Compatible versions |
 |------------|--------------------|
 | GENeSYS-MOD.gams | 4.1.x |
-| GENeSYS-MOD.data | 1.1.x |
+| GENeSYS-MOD.data | 1.2.x |

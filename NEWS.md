@@ -1,8 +1,11 @@
 Release Notes
 =============
 
-## Unreleased
-Mirrors GENeSYS_MOD.gms PR #42.
+## v4.5.0
+Compatible with GENeSYS_MOD.data v1.2.x and GENeSYS_MOD.gms v4.1.x (the Man0EUvRE 2.0
+releases: data v1.2.0, GAMS v4.1.0).
+
+Mirrors GENeSYS_MOD.gms PR #42 (GAMS v4.1.0):
 - **Project scenario overlays.** New `project_scenario` switch (default `"none"`) loads
   `src/projects/genesysmod_scenariodata_<name>.jl` after the region scenario data;
   requesting an overlay that does not exist aborts the run. First overlay: `man0euvre`
@@ -33,14 +36,14 @@ Mirrors GENeSYS_MOD.gms PR #42.
   below the 2025 TotalAnnualMinCapacity). The cap is raised to that minimum in
   `genesysmod_errorcheck` for every region (previously only in the Europe scenario
   data), also when `switch_errorcheck = 0`.
-  
 
+Other changes:
+- `fetch_data_release` downloads data v1.2.0 by default (`LATEST_DATA_VERSION`, was
+  v1.0.5).
 - Fix: the storage rows of `output_technology_costs_detailed` (`Levelized Costs [Total]`,
   MEUR/PJ and EUR/MWh) had the `Fuel` and `Year` columns swapped. `lc_tot_st` is now
   built with the year as the last dimension (Region, Technology, Fuel, Year), the order
   it is written in.
-
-## v4.5.0
 - One DuckDB file: the results database and the input-data dump database are merged
   into a single `genesysmod_db.duckdb` (result tables `output_*`/`raw_*`/`varpar_*`/
   `duals_*`, input dumps as `input_*` tables). Runs made before the merge are still
