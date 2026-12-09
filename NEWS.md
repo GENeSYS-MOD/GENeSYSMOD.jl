@@ -21,6 +21,14 @@ Release Notes
   Every investment run now writes them (`ResourceCosts_*.csv`) together with the availability
   factors used in the run (`AvailabilityFactor_*.csv`), whatever `switch_raw_results` is; both
   also go to the database when `switch_results_db = 1`.
+- **Input data are used as they are read.** Parameters no longer take values from the
+  `data_base_region` or from `World` when they are read: `inherit_base_world`, `copy_world`
+  and the base-region `EmissionsPenalty` override are removed, also in the power sector
+  dispatch. The data pipeline (GENeSYS_MOD.data) fills the regions before it writes the input
+  files, and the GAMS model reads them as they are. With the current data the read-time fill
+  only overwrote explicit zeros in `Par_AvailabilityFactor` (87 entries of the test data, 640
+  of the Man0EUvRE NECP workbook), which now stay 0. Results change where those
+  technologies were used.
 
 ## v4.5.0
 Compatible with GENeSYS_MOD.data v1.2.x and GENeSYS_MOD.gms v4.1.x (the Man0EUvRE 2.0

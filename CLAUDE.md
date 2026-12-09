@@ -72,8 +72,9 @@ It reads scenario data from Excel, builds a large LP, solves it
 
 - `𝓨` (`Sets.Year`) must be **sorted ascending** — intertemporal logic uses
   positional `𝓨[i-1]` / `𝓨[i+1]`. `read_sets` sorts it.
-- Parameters use `inherit_base_world`: data stored only under region `World` is
-  inherited by every region. Many parameters are World-only by design.
+- Input parameters are used as they are read: no value is inherited from the
+  `data_base_region` or from `World` (the data pipeline fills the regions, and GAMS
+  reads the files the same way). An explicit 0 in the data stays 0.
 - `Vars.RateOfActivity` is a **`SparseAxisArray`** declared over
   `(t,m) ∈ Maps.Set_Tech_MO`. Index only valid `(t,m)` pairs — iterate
   `m ∈ Maps.Tech_MO[t]`, never all modes — or you get a `KeyError`.
