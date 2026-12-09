@@ -110,6 +110,35 @@ NoRawResult - The raw results will not be printed.
 struct NoRawResult <: RawResultType end
 
 """
+AbstractCCSGrowth - abstract type for switch_ccs_growth, the growth limit on CCS technologies used
+with switch_ccs = 1. The storage volume per region (CCS2) applies with every type.
+"""
+abstract type AbstractCCSGrowth end
+"""
+CCSMarketShareGrowth - CCS1 (default): per region and output fuel, CCS output may grow per period by
+YearlyDifferenceMultiplier x ProductionGrowthLimit["Air"] x the fuel's total production in the
+previous model year.
+"""
+struct CCSMarketShareGrowth <: AbstractCCSGrowth end
+"""
+CCSStorageBuildOut - CCS3: CO2 storage build-out per region in Mt CO2/yr. `path` gives the CO2 stored
+across all regions (Mt/yr) for every model year from ccs_start_year on. A region's starting amount is
+the path value of the first CCS year times its share of the summed RegionalCCSLimit. In the k-th CCS
+model year a region may store at most path[y]/path[y_prev] times what it stored in the previous
+model year plus `entry_shares[k]` times its starting amount (0 once the entry shares run out), so
+regions can start late, with less room the later they start. Default entry shares 1, 0.5, 0.25.
+"""
+struct CCSStorageBuildOut <: AbstractCCSGrowth
+    path::Dict{Int,Float64}
+    entry_shares::Vector{Float64}
+    function CCSStorageBuildOut(path; entry_shares=[1.0, 0.5, 0.25])
+        isempty(path) && error("CCSStorageBuildOut needs a non-empty path")
+        (isempty(entry_shares) || any(<(0), entry_shares)) && error("CCSStorageBuildOut needs non-negative entry_shares, at least one")
+        return new(Dict{Int,Float64}(path), Vector{Float64}(entry_shares))
+    end
+end
+
+"""
 All the parameters read for a model run
 
 # Extended
@@ -821,6 +850,10 @@ run that will be read to fix some decision variables.\n
 - **`project_scenario ::String`** Optional project-specific scenario overlay, loaded after
   the region scenario data from `src/projects/genesysmod_scenariodata_<project_scenario>.jl`.
   Default `"none"` (no overlay). Requesting an overlay that does not exist aborts the run.\n
+- **`switch_ccs_growth ::AbstractCCSGrowth`** Growth limit on CCS technologies used with
+  switch_ccs = 1: `CCSMarketShareGrowth()` (CCS1, default) or `CCSStorageBuildOut(path)` (CCS3).\n
+- **`ccs_start_year ::Int16`** First year in which CCS technologies are available
+  (default 2021, i.e. the first model year after 2020).\n
 """
 struct Switch <: InputClass
     StartYear :: Int16
@@ -878,6 +911,8 @@ struct Switch <: InputClass
     switch_results_db ::Int8
     switch_endogenous_specifieddemandforecasting ::Int8
     project_scenario ::String
+    switch_ccs_growth ::AbstractCCSGrowth
+    ccs_start_year ::Int16
 end
 
 """

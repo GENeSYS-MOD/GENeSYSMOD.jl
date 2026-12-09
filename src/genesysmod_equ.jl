@@ -710,12 +710,7 @@ function genesysmod_equ(model,Sets,Params, Vars,Emp_Sets,Settings,Switch, Maps; 
     ############## CCS-specific constraints #############
     if Switch.switch_ccs == 1
       for r ∈ 𝓡
-        for i ∈ 2:length(𝓨) for f ∈ setdiff(𝓕,["DAC_Dummy"])
-          techs=[x for (x,y) ∈ Maps.Set_Tech_FuelOut if y == f]
-          @constraint(model,
-          sum(Vars.ProductionByTechnologyAnnual[𝓨[i],t,f,r]-Vars.ProductionByTechnologyAnnual[𝓨[i-1],t,f,r] for t ∈ intersect(techs,Params.Tags.TagTechnologyToSubsets["CCS"])) <= YearlyDifferenceMultiplier(𝓨[i-1],Sets)*(Params.ProductionGrowthLimit["Air",𝓨[i]])*sum(Vars.ProductionByTechnologyAnnual[𝓨[i-1],t,f,r] for t ∈ techs),
-          base_name="CCS1_CCSAdditionLimit|$(𝓨[i])|$(r)|$(f)")
-        end end
+        ccs_growth_constraints!(model, Switch.switch_ccs_growth, r, Sets, Params, Vars, Maps, Switch)
 
         if sum(Params.RegionalCCSLimit[r] for r ∈ 𝓡)>0
           @constraint(model,
@@ -1486,4 +1481,49 @@ function genesysmod_equ(model,Sets,Params, Vars,Emp_Sets,Settings,Switch, Maps; 
     end end
   end
   return considered_duals
+end
+
+"""
+Growth limit on CCS technologies in region `r`, selected by the type of `Switch.switch_ccs_growth`.
+CCS1 (`CCSMarketShareGrowth`): per output fuel, CCS output may grow per period by
+YearlyDifferenceMultiplier x ProductionGrowthLimit["Air"] x the fuel's total production.
+"""
+function ccs_growth_constraints!(model, ::CCSMarketShareGrowth, r, Sets, Params, Vars, Maps, Switch)
+  𝓨 = Sets.Year
+  for i ∈ 2:length(𝓨) for f ∈ setdiff(Sets.Fuel,["DAC_Dummy"])
+    techs=[x for (x,y) ∈ Maps.Set_Tech_FuelOut if y == f]
+    @constraint(model,
+    sum(Vars.ProductionByTechnologyAnnual[𝓨[i],t,f,r]-Vars.ProductionByTechnologyAnnual[𝓨[i-1],t,f,r] for t ∈ intersect(techs,Params.Tags.TagTechnologyToSubsets["CCS"])) <= YearlyDifferenceMultiplier(𝓨[i-1],Sets)*(Params.ProductionGrowthLimit["Air",𝓨[i]])*sum(Vars.ProductionByTechnologyAnnual[𝓨[i-1],t,f,r] for t ∈ techs),
+    base_name="CCS1_CCSAdditionLimit|$(𝓨[i])|$(r)|$(f)")
+  end end
+end
+
+"""
+CCS3 (`CCSStorageBuildOut`): CO2 stored by the CCS technologies of region `r` (counted as in CCS2) in
+the k-th CCS model year (from ccs_start_year) is at most path[y]/path[y_prev] times what it stored the
+model year before plus entry_shares[k] (0 beyond the last entry share) times the region's starting
+amount, the path value of the first CCS year times its share of the summed RegionalCCSLimit.
+"""
+function ccs_growth_constraints!(model, g::CCSStorageBuildOut, r, Sets, Params, Vars, Maps, Switch)
+  𝓨 = Sets.Year
+  𝓡 = Sets.Region_full
+  total_limit = sum(Params.RegionalCCSLimit[rr] for rr ∈ 𝓡)
+  total_limit > 0 || return
+  ccs_years = [y for y ∈ 𝓨 if y >= Switch.ccs_start_year]
+  isempty(ccs_years) && return
+  for y ∈ ccs_years
+    haskey(g.path, y) || error("CCSStorageBuildOut path has no value for model year $(y) (CCS from ccs_start_year = $(Switch.ccs_start_year))")
+  end
+  start_amount = g.path[ccs_years[1]]*Params.RegionalCCSLimit[r]/total_limit
+  stored(y) = sum( Vars.TotalAnnualTechnologyActivityByMode[y,t,m,r]*Params.EmissionContentPerFuel[f,e]*Params.InputActivityRatio[r,t,f,m,y]*((Params.EmissionActivityRatio[r,t,m,e,y]>0 ? (1-Params.EmissionActivityRatio[r,t,m,e,y]) : 0)+
+  (Params.EmissionActivityRatio[r,t,m,e,y] < 0 ? (-1)*Params.EmissionActivityRatio[r,t,m,e,y] : 0)) for t ∈ intersect(Sets.Technology,Params.Tags.TagTechnologyToSubsets["CCS"]) for f ∈ Maps.Tech_Fuel[t] for m ∈ Maps.Tech_MO[t] for e ∈ Sets.Emission)
+  entry(i) = i <= length(g.entry_shares) ? g.entry_shares[i]*start_amount : 0.0
+  @constraint(model,
+  stored(ccs_years[1]) <= entry(1),
+  base_name="CCS3_CCSStorageBuildOut|$(ccs_years[1])|$(r)")
+  for i ∈ 2:length(ccs_years)
+    @constraint(model,
+    stored(ccs_years[i]) <= g.path[ccs_years[i]]/g.path[ccs_years[i-1]]*stored(ccs_years[i-1]) + entry(i),
+    base_name="CCS3_CCSStorageBuildOut|$(ccs_years[i])|$(r)")
+  end
 end

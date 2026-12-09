@@ -243,7 +243,7 @@ function genesysmod_bounds(model,Sets,Params, Vars,Settings,Switch,Maps)
         end end
 
         for y ∈ Sets.Year for r ∈ Sets.Region_full
-            if (y > 2020) && (Params.RegionalCCSLimit[r] > 0)
+            if (y >= Switch.ccs_start_year) && (Params.RegionalCCSLimit[r] > 0)
                 for t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["CCS"])
                     Params.AvailabilityFactor[r,t,y] = 0.95
                 end
