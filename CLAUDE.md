@@ -5,7 +5,7 @@ Guidance for Claude Code when working in this repository.
 ## Project
 
 GENeSYS-MOD.jl — a Julia/JuMP linear-optimization model of energy systems.
-It reads scenario data from Excel, builds a large LP, solves it
+It reads scenario data (Excel or CSV, from GENeSYS_MOD.data), builds a large LP, solves it
 (HiGHS / Gurobi / CPLEX), and writes results.
 
 ## Running
@@ -17,13 +17,17 @@ It reads scenario data from Excel, builds a large LP, solves it
 - **Entry point:** `genesysmod(; elmod_daystep, elmod_hourstep, solver,
   DNLPsolver, ...)` in `src/genesysmod_main.jl`. `genesysmod_build_model(...)`
   builds the model without solving.
-- **Inputs:** `RegularParameters_*.xlsx` + `Timeseries_*.xlsx` in `inputdir`.
+- **Inputs:** `RegularParameters_<scenario>.xlsx` + `Timeseries_<scenario>.xlsx` in
+  `inputdir`, or the CSV output of the data pipeline (`<sheet>_<scenario>.csv`), read through
+  `open_input` / `read_table` (`genesysmod_input.jl`).
 
 ## Architecture (`src/`)
 
 - `genesysmod_main.jl` — entry points + run pipeline (build → solve → results);
   prints a build/solve/results time breakdown.
-- `genesysmod_dataload.jl` — reads the input Excel; `make_mapping`, `read_sets`.
+- `genesysmod_input.jl` — input sources (`XLSXInput`, `CSVInput`): `open_input`,
+  `read_table`, `has_table`.
+- `genesysmod_dataload.jl` — reads the input data; `make_mapping`, `read_sets`.
 - `genesysmod_dec.jl` — JuMP variable declarations.
 - `genesysmod_equ.jl` — constraint generation. Largest file; the build hot path.
   Prints per-section timings (`Cstr: ...`).

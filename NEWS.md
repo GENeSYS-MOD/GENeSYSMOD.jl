@@ -21,6 +21,15 @@ Release Notes
   Every investment run now writes them (`ResourceCosts_*.csv`) together with the availability
   factors used in the run (`AvailabilityFactor_*.csv`), whatever `switch_raw_results` is; both
   also go to the database when `switch_results_db = 1`.
+- **CSV input.** The model reads the CSV output of the data pipeline (GENeSYS_MOD.data,
+  `output_file_format = "csv"`: one file `<sheet>_<scenario>.csv` per sheet) as well as the
+  Excel workbooks, with the same `data_file` / `hourly_data_file` names
+  (`RegularParameters_<scenario>`, `Timeseries_<scenario>`): `<data_file>.xlsx` in `inputdir`
+  if it exists, otherwise the CSV files. This covers the investment model, the classic
+  dispatch and the power sector dispatch. Sets are read by column name instead of by column
+  letter. `update_and_process_data` has an `output_file_format` argument ("excel" or "csv").
+  One `create_daa(...; default)` replaces `create_daa_init` and the separate Excel and
+  DataFrame versions; four unused Excel time-series readers are removed.
 - **Input data are used as they are read.** Parameters no longer take values from the
   `data_base_region` or from `World` when they are read: `inherit_base_world`, `copy_world`
   and the base-region `EmissionsPenalty` override are removed, also in the power sector

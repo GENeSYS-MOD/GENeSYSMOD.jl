@@ -168,7 +168,7 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
     # ####### Sets #############
     #
 
-    in_data = XLSX.readxlsx(joinpath(inputdir, data_file * ".xlsx"))
+    in_data = open_input(inputdir, data_file, "RegularParameters_")
     Sets = read_sets(in_data, (elmod_starthour=1, elmod_nthhour=1), NoInfeasibilityTechs(), s_dispatch)
     𝓡_full = Sets.Region_full
     𝓡 = setdiff(𝓡_full, ["World"])
@@ -219,11 +219,11 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
         end
     end
 
-    hourly_data = XLSX.readxlsx(joinpath(inputdir, hourly_data_file * ".xlsx"))
+    hourly_data = open_input(inputdir, hourly_data_file, "Timeseries_")
     CountryData = Dict{String,DataFrame}()
     for series ∈ unique(vcat(last.(PSD_VARIABLE_GENERATORS), last.(PSD_SECTOR_LOAD_SERIES)))
-        if "TS_" * series ∈ XLSX.sheetnames(hourly_data)
-            CountryData[series] = select!(DataFrame(XLSX.gettable(hourly_data["TS_" * series])), Not(:HOUR))
+        if has_table(hourly_data, "TS_" * series)
+            CountryData[series] = select!(read_table(hourly_data, "TS_" * series), Not(:HOUR))
         else
             @warn "Hourly series TS_$(series) not found in $(hourly_data_file); it is taken as 0."
         end

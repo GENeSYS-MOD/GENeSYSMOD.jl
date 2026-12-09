@@ -1,40 +1,4 @@
 """
-Internal function used in the run process after reading the input data to reduce the hourly
-timeseries for the whole year to a given number of timeslices. The algorithm maintain the max
-and min value and also fit the new timeserie to minimise deviation from the mean of the original timeseire.
-"""
-function create_daa_hourly(in_data, tab_name, els...)
-    df = DataFrame(XLSX.gettable(in_data[tab_name]))
-    long_df = stack(df,3:ncol(df)) # 3 because data starts at column 3, 1 is the hours and 2 is the timeslice
-
-    select!(long_df, Not(:TIMESLICE)) #remove the timeslice column
-
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length.(els)...), els...)
-    # Fill in values from Excel
-    for r in eachrow(long_df)
-        try
-            A[r[1:end-1]...] = r.value
-        catch err
-            @debug err
-        end
-    end
-    return A
-end
-
-"""
-
-"""
-function create_df_hourly(in_data, tab_name)
-    df = DataFrame(XLSX.gettable(in_data[tab_name]))
-    long_df = stack(df,3:ncol(df)) # 3 because data starts at column 3, 1 is the hours and 2 is the timeslice
-
-    select!(long_df, Not(:TIMESLICE)) #remove the timeslice column
-
-    return long_df
-end
-
-"""
 Load a precomputed reduced timeseries from an Excel in `inputdir`, bypassing the
 scaling NLP, so two model versions (e.g. GAMS and Julia) can be driven from one
 identical reduced timeseries. Expected file (same layout the `write_reduced_timeserie`
@@ -97,6 +61,11 @@ function load_reduced_timeserie!(Params, Sets, Switch)
     println("Build:   loaded reduced timeserie from $(basename(filename))")
 end
 
+"""
+Internal function used in the run process after reading the input data to reduce the hourly
+timeseries for the whole year to a given number of timeslices. The algorithm maintain the max
+and min value and also fit the new timeserie to minimise deviation from the mean of the original timeseire.
+"""
 function timeseries_reduction!(Params, Sets, Switch)
 
     # Bypass the (non-convex) scaling NLP and read a precomputed reduced
@@ -144,11 +113,12 @@ function timeseries_reduction!(Params, Sets, Switch)
 
     Timeslice_Full = 1:8760
 
-    hourly_data = XLSX.readxlsx(joinpath(Switch.inputdir, Switch.hourly_data_file * ".xlsx"))
+    # the Excel workbook <hourly_data_file>.xlsx, or the CSV output of the data pipeline
+    hourly_data = open_input(Switch.inputdir, Switch.hourly_data_file, "Timeseries_")
 
     CountryData = Dict()
     for v ∈ Country_Data_Entries
-        CountryData[v] = DataFrame(XLSX.gettable(hourly_data["TS_" * v]))
+        CountryData[v] = read_table(hourly_data, "TS_" * v)
         select!(CountryData[v], Not([:HOUR]))
     end
 

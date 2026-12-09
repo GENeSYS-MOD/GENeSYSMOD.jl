@@ -810,8 +810,12 @@ is Ipopt as it is open but other commercial solvers with a julia integration can
 - **`data_base_region ::String`** Reference region. Input data are used as they are read
 (regions are filled by the data pipeline); only the power sector dispatch takes the emission
 factors, storage efficiencies and CO2 price of this region for every region.\n
-- **`data_file ::String`** Path to the main input data file.\n
-- **`hourly_data_file ::String`** Path to the input data file containing the timeseries.\n
+- **`data_file ::String`** Name of the main input data in `inputdir`, without extension: the
+workbook `<data_file>.xlsx`, or else the CSV output of the data pipeline, one file
+`<sheet>_<scenario>.csv` per sheet, with `data_file = "RegularParameters_<scenario>"`.\n
+- **`hourly_data_file ::String`** Name of the time series in `inputdir`, the same way: the
+workbook `<hourly_data_file>.xlsx`, or the CSV files `TS_<series>_<scenario>.csv`, with
+`hourly_data_file = "Timeseries_<scenario>"`.\n
 - **`threads ::Int16`** Number of threads to use for solving the model. Default is 4. To
 automatically use th emaximum available number of threads, use the value 0.\n
 - **`emissionPathway ::String`** Name of the emission pathway. Used in naming files.\n

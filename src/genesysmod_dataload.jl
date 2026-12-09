@@ -16,7 +16,8 @@ function genesysmod_dataload(Switch; dispatch_week=nothing)
 
     inputdir = Switch.inputdir
 
-    in_data=XLSX.readxlsx(joinpath(inputdir, Switch.data_file * ".xlsx"))
+    # the Excel workbook <data_file>.xlsx, or the CSV output of the data pipeline
+    in_data = open_input(inputdir, Switch.data_file, "RegularParameters_")
 
     Sets = read_sets(in_data, Switch, Switch.switch_infeasibility_tech, Switch.switch_dispatch; dispatch_week=dispatch_week)
 
@@ -231,17 +232,20 @@ end
 function read_sets(in_data, Switch, s_infeas, s_dispatch; dispatch_week=nothing)
     Timeslice_full = 1:8760
 
-    Emission = DataFrame(XLSX.gettable(in_data["Sets"],"F";first_row=1))[!,"Emission"]
-    Technology = DataFrame(XLSX.gettable(in_data["Sets"],"B";first_row=1))[!,"Technology"]
-    Fuel = DataFrame(XLSX.gettable(in_data["Sets"],"D";first_row=1))[!,"Fuel"]
+    # the set columns of the Sets table, read by name (they have different lengths)
+    sets = read_table(in_data, "Sets"; first_row=1)
+
+    Emission = read_set(sets, "Emission")
+    Technology = read_set(sets, "Technology")
+    Fuel = read_set(sets, "Fuel")
     # sort ascending: the model's intertemporal logic (𝓨[i-1]/𝓨[i+1],
     # YearlyDifferenceMultiplier) assumes years are in ascending order
-    Year = sort(DataFrame(XLSX.gettable(in_data["Sets"],"I";first_row=1))[!,"Year"])
-    Mode_of_operation = DataFrame(XLSX.gettable(in_data["Sets"],"E";first_row=1))[!,"Mode_of_operation"]
-    Region_full = DataFrame(XLSX.gettable(in_data["Sets"],"A";first_row=1))[!,"Region"]
-    Storage = DataFrame(XLSX.gettable(in_data["Sets"],"C";first_row=1))[!,"Storage"]
-    ModalType = DataFrame(XLSX.gettable(in_data["Sets"],"G";first_row=1))[!,"ModalType"]
-    Sector = DataFrame(XLSX.gettable(in_data["Sets"],"H";first_row=1))[!,"Sector"]
+    Year = sort(read_set(sets, "Year"))
+    Mode_of_operation = read_set(sets, "Mode_of_operation")
+    Region_full = read_set(sets, "Region")
+    Storage = read_set(sets, "Storage")
+    ModalType = read_set(sets, "ModalType")
+    Sector = read_set(sets, "Sector")
 
     add_extras_sets!(in_data, Technology, Storage, Fuel, s_infeas, s_dispatch)
     add_dummy_region!(Region_full, s_dispatch)
@@ -299,7 +303,7 @@ function read_tags(in_data, Sets, Switch, s_infeas, s_dispatch)
 
     TagTechnologyToSubsets = read_subsets(in_data, "Par_TagTechnologyToSubsets") #TODO handle the tags consistently: now we have lists of technology in one and DAA of tech, subsets and 1. Some parameters seems also redundant.
     TagFuelToSubsets = read_subsets(in_data, "Par_TagFuelToSubsets")
-    TagRegionToSubsets = "Par_TagRegionToSubsets" ∈ XLSX.sheetnames(in_data) ?
+    TagRegionToSubsets = has_table(in_data, "Par_TagRegionToSubsets") ?
         read_subsets(in_data, "Par_TagRegionToSubsets") : Dict{String,Array{String}}()
     TagDemandFuelToSector = create_daa(in_data, "Par_TagDemandFuelToSector", 𝓕, 𝓢𝓮)
     TagElectricTechnology = create_daa(in_data, "Par_TagElectricTechnology", 𝓣)
@@ -433,7 +437,7 @@ function read_params(in_data, Sets, Switch, Tags)
     ReserveMarginTagTechnology = create_daa(in_data, "Par_ReserveMarginTagTechnology", 𝓡, 𝓣, 𝓨)
 
 
-    CapitalCostStorage = create_daa_init(in_data, "Par_CapitalCostStorage", 0.01, 𝓡, 𝓢, 𝓨)
+    CapitalCostStorage = create_daa(in_data, "Par_CapitalCostStorage", 𝓡, 𝓢, 𝓨; default=0.01)
     MinStorageCharge = create_daa(in_data, "Par_MinStorageCharge", 𝓡, 𝓢, 𝓨)
 
     CapacityFactor = DenseArray(ones(length.([𝓡, 𝓣, 𝓛, 𝓨])...), 𝓡, 𝓣, 𝓛, 𝓨) #If this syntax works, apply it to other places
@@ -483,20 +487,20 @@ function read_params(in_data, Sets, Switch, Tags)
     # max at 999999 sentinel (= no limit) and min at 0.
     𝓣𝓼 = collect(keys(Tags.TagTechnologyToSubsets))
     𝓡𝓼 = collect(keys(Tags.TagRegionToSubsets))
-    GroupTotalAnnualMaxCapacity = "Par_GroupTotalAnnualMaxCapacity" ∈ XLSX.sheetnames(in_data) ?
-        create_daa_init(in_data, "Par_GroupTotalAnnualMaxCapacity", 999999, 𝓣𝓼, 𝓡𝓼, 𝓨) :
+    GroupTotalAnnualMaxCapacity = has_table(in_data, "Par_GroupTotalAnnualMaxCapacity") ?
+        create_daa(in_data, "Par_GroupTotalAnnualMaxCapacity", 𝓣𝓼, 𝓡𝓼, 𝓨; default=999999) :
         DenseArray(fill(999999.0, length(𝓣𝓼), length(𝓡𝓼), length(𝓨)), 𝓣𝓼, 𝓡𝓼, 𝓨)
-    GroupTotalAnnualMinCapacity = "Par_GroupTotalAnnualMinCapacity" ∈ XLSX.sheetnames(in_data) ?
+    GroupTotalAnnualMinCapacity = has_table(in_data, "Par_GroupTotalAnnualMinCapacity") ?
         create_daa(in_data, "Par_GroupTotalAnnualMinCapacity", 𝓣𝓼, 𝓡𝓼, 𝓨) :
         DenseArray(zeros(length(𝓣𝓼), length(𝓡𝓼), length(𝓨)), 𝓣𝓼, 𝓡𝓼, 𝓨)
-    GroupTotalAnnualMaxNewCapacity = "Par_GroupTotalAnnualMaxNewCap" ∈ XLSX.sheetnames(in_data) ?
-        create_daa_init(in_data, "Par_GroupTotalAnnualMaxNewCap", 999999, 𝓣𝓼, 𝓡𝓼, 𝓨) :
+    GroupTotalAnnualMaxNewCapacity = has_table(in_data, "Par_GroupTotalAnnualMaxNewCap") ?
+        create_daa(in_data, "Par_GroupTotalAnnualMaxNewCap", 𝓣𝓼, 𝓡𝓼, 𝓨; default=999999) :
         DenseArray(fill(999999.0, length(𝓣𝓼), length(𝓡𝓼), length(𝓨)), 𝓣𝓼, 𝓡𝓼, 𝓨)
     # Per-fuel time-independence tag (Fuel, Value); a standard input sheet like the other tags.
     TagTimeIndependentFuel = create_daa(in_data, "Par_TagTimeIndependentFuel", 𝓕)
     TotalTechnologyAnnualActivityUpperLimit = create_daa(in_data, "Par_TotalAnnualMaxActivity", 𝓡, 𝓣, 𝓨)
     TotalTechnologyAnnualActivityLowerLimit = create_daa(in_data, "Par_TotalAnnualMinActivity", 𝓡, 𝓣, 𝓨)
-    TotalTechnologyModelPeriodActivityUpperLimit = create_daa_init(in_data, "Par_ModelPeriodActivityMaxLimit", 999999, 𝓡, 𝓣)
+    TotalTechnologyModelPeriodActivityUpperLimit = create_daa(in_data, "Par_ModelPeriodActivityMaxLimit", 𝓡, 𝓣; default=999999)
 
     OperationalLife = create_daa(in_data, "Par_OperationalLife", 𝓣)
 
@@ -529,15 +533,15 @@ function read_params(in_data, Sets, Switch, Tags)
 
     # Sheets that hold what the region and project scenario code used to set. Data without
     # them is older than this model version: stop instead of running without those limits.
-    missing_sheets = setdiff(SCENARIO_DATA_SHEETS, XLSX.sheetnames(in_data))
+    missing_sheets = filter(sh -> !has_table(in_data, sh), SCENARIO_DATA_SHEETS)
     isempty(missing_sheets) || error("The input data has no sheet $(join(missing_sheets, ", ")). " *
         "It was produced by an older GENeSYS_MOD.data release; use the data release listed in COMPATIBILITY.md.")
-    CurtailmentCostFactor = create_daa_init(in_data, "Par_CurtailmentCostFactor", 0.1, 𝓡, 𝓕, 𝓨)
-    TotalAnnualMaxProduction = create_daa_init(in_data, "Par_TotalAnnualMaxProduction", 999999, 𝓡, 𝓣, 𝓕, 𝓨)
+    CurtailmentCostFactor = create_daa(in_data, "Par_CurtailmentCostFactor", 𝓡, 𝓕, 𝓨; default=0.1)
+    TotalAnnualMaxProduction = create_daa(in_data, "Par_TotalAnnualMaxProduction", 𝓡, 𝓣, 𝓕, 𝓨; default=999999)
     TotalAnnualMinProduction = create_daa(in_data, "Par_TotalAnnualMinProduction", 𝓡, 𝓣, 𝓕, 𝓨)
-    MaxProductionShareOfDemand = create_daa_init(in_data, "Par_MaxProductionShareOfDemand", 999999, 𝓡, 𝓣, 𝓕, 𝓨)
+    MaxProductionShareOfDemand = create_daa(in_data, "Par_MaxProductionShareOfDemand", 𝓡, 𝓣, 𝓕, 𝓨; default=999999)
     StorageMinDuration = create_daa(in_data, "Par_StorageMinDuration", 𝓡, 𝓢)
-    StorageMaxDuration = create_daa_init(in_data, "Par_StorageMaxDuration", 999999, 𝓡, 𝓢)
+    StorageMaxDuration = create_daa(in_data, "Par_StorageMaxDuration", 𝓡, 𝓢; default=999999)
     TradeCapConvergenceYear = create_daa(in_data, "Par_TradeCapConvergenceYear", 𝓡, 𝓡, 𝓕)
     CapacityLockExemption = create_daa(in_data, "Par_CapacityLockExemption", 𝓡, 𝓣)
     TradeLossFactor = DenseArray(zeros(length.([𝓕, 𝓨])...), 𝓕, 𝓨)
@@ -579,11 +583,11 @@ function read_params(in_data, Sets, Switch, Tags)
 
     if Switch.switch_employment_calculation == 1
         ########## Dataload of Employment Excel ##########
-        employment_data = XLSX.readxlsx(joinpath(inputdir, Switch.employment_data_file * ".xlsx"))
+        employment_data = XLSXInput(XLSX.readxlsx(joinpath(inputdir, Switch.employment_data_file * ".xlsx")))
 
-        Technology = DataFrame(XLSX.gettable(employment_data["Sets"],"A";first_row=1)...)[!,"Technology"]
-        Year = DataFrame(XLSX.gettable(employment_data["Sets"],"D";first_row=1)...)[!,"Year"]
-        Region = DataFrame(XLSX.gettable(employment_data["Sets"],"G";first_row=1)...)[!,"Region"]
+        Technology = DataFrame(XLSX.gettable(employment_data.file["Sets"],"A";first_row=1)...)[!,"Technology"]
+        Year = DataFrame(XLSX.gettable(employment_data.file["Sets"],"D";first_row=1)...)[!,"Year"]
+        Region = DataFrame(XLSX.gettable(employment_data.file["Sets"],"G";first_row=1)...)[!,"Region"]
 
         emp_Sets=Emp_Sets(Technology,Year,Region)
 

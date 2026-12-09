@@ -1,6 +1,7 @@
 """
     update_and_process_data(; settings_file=nothing, scenario_option="Europe_EnVis_Green",
-                            datadir=nothing, resultdir=nothing, output_format="long", processing_option="both")
+                            datadir=nothing, resultdir=nothing, output_format="long", processing_option="both",
+                            output_file_format="excel")
 Fetches the latest changes from the GENeSYS_MOD.data repository, merges them, and processes the data using a Python function.
 # Arguments
 - `settings_file::Union{String, Nothing}`: Absolute path to the settings file. If `nothing`, defaults to "Set_filter_file.xlsx" in the current directory.
@@ -11,6 +12,7 @@ Fetches the latest changes from the GENeSYS_MOD.data repository, merges them, an
 - `processing_option::String`: Specifies what data to process. Options are "parameters_only", "timeseries_only", or "both". Default is "both".
 - `debugging_output::Bool`: Specifies if there should be more information in case of a code error. Default is `false`.
 - `data_base_region::String`: Specifies the base region using a country code. If values are missing in other regions, the base region's values will be used as fallback. Default is "DE".
+- `output_file_format::String`: "excel" (default): one workbook each for the parameters and the time series. "csv": one file `<sheet>_<scenario>.csv` per sheet; with `resultdir` they are moved into the folder `<scenario>_<time>` there. The model reads either (see `data_file`).
 # Returns
 - `result::Bool`: `true` if the process completes successfully.
 # Description
@@ -27,7 +29,9 @@ result = update_and_process_data(settings_file="path/to/Set_filter_file.xlsx", s
 ```
 """
 function update_and_process_data(;settings_file = nothing, scenario_option = "Europe_EnVis_Green",
-     datadir = nothing, resultdir = nothing, output_format = "long", processing_option = "both", debugging_output = false, data_base_region = "DE")
+     datadir = nothing, resultdir = nothing, output_format = "long", processing_option = "both", debugging_output = false, data_base_region = "DE",
+     output_file_format = "excel")
+    output_file_format ∈ ("excel", "csv") || error("output_file_format must be \"excel\" or \"csv\", got \"$(output_file_format)\"")
     # Pull latest changes
     if isnothing(datadir)
         println("No path to data directory given, using default: ",joinpath(@__DIR__, "..", "GENeSYS_MOD.data"))
@@ -84,7 +88,6 @@ from functions.function_import import master_function
     cd(joinpath(pwd(), "Conversion Script"))
     master_function = PythonCall.pyimport("functions.function_import").master_function
 
-    output_file_format = "excel"
     if isnothing(settings_file)
         settings_file = joinpath(pwd(),"Set_filter_file.xlsx")
     end
@@ -92,7 +95,7 @@ from functions.function_import import master_function
     result = master_function(settings_file,output_file_format, output_format, processing_option, scenario_option, debugging_output, data_base_region)
 
     _time = Dates.format(now(), "dd_mm_yyyy_THHMM")
-    if !isnothing(resultdir)
+    if !isnothing(resultdir) && output_file_format == "excel"
         if processing_option ∈ ["parameters_only", "both"]
             mv(joinpath("..","Output","output_excel","RegularParameters_$scenario_option.xlsx"),
             joinpath(resultdir,"RegularParameters_$(scenario_option)_$(_time).xlsx"))
@@ -100,6 +103,18 @@ from functions.function_import import master_function
         if processing_option ∈ ["timeseries_only", "both"]
             mv(joinpath("..","Output","output_excel","Timeseries_$scenario_option.xlsx"),
             joinpath(resultdir,"Timeseries_$(scenario_option)_$(_time).xlsx"))
+        end
+    elseif !isnothing(resultdir)
+        # CSV: one folder per run, the files keep the names the pipeline gives them
+        # (<sheet>_<scenario>.csv), which the model reads with inputdir = that folder and
+        # data_file = "RegularParameters_<scenario>", hourly_data_file = "Timeseries_<scenario>"
+        csvdir = joinpath("..","Output","output_csv")
+        dest = mkpath(joinpath(resultdir, "$(scenario_option)_$(_time)"))
+        for f ∈ readdir(csvdir)
+            endswith(f, "_$(scenario_option).csv") || continue
+            wanted = startswith(f, "TS_") ? processing_option ∈ ["timeseries_only", "both"] :
+                                            processing_option ∈ ["parameters_only", "both"]
+            wanted && mv(joinpath(csvdir, f), joinpath(dest, f))
         end
     end
 

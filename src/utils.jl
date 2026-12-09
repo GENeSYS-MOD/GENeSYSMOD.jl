@@ -95,52 +95,21 @@ function convert_jump_container_to_df(var::Dict;
 end
 
 """
-Creates a DenseAxisArray holding the input parameter of sheet `tab_name`, indexed by the given
-sets (`els`). Entries without a row in the sheet are 0. Values are used as they are in the data:
+    create_daa(table, tab_name, els...; default=0.0)
+
+A DenseAxisArray of a parameter, indexed by the given sets (`els`). `table` is a DataFrame, or
+an `InputSource` whose table `tab_name` is read. The key columns come first, in the order of
+`els`, and the value is the last column. Entries without a row are `default`; rows with a
+missing value or a key outside the sets are skipped. Values are used as they are in the data:
 filling regions from the base region or from `World` is done by the data pipeline
-(GENeSYS_MOD.data), as in the GAMS model, not when reading.
+(GENeSYS_MOD.data), as in the GAMS model.
 """
-function create_daa(in_data::XLSX.XLSXFile, tab_name, els...) # els contains the Sets, col_names is the name of the columns in the df as symbols
-    df = DataFrame(XLSX.gettable(in_data[tab_name];first_row=1))
-    # Initialize all combinations to zero:
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length.(els)...), els...)
-    # Fill in values from Excel; membership pre-check instead of try/catch so
-    # out-of-set rows don't pay exception-unwind cost on every miss. Rows with
-    # a missing Value or missing key cells are skipped — the former try/catch
-    # swallowed those silently, so this keeps the same semantics.
+function create_daa(df::DataFrame, tab_name, els...; default=0.0)
+    A = JuMP.Containers.DenseAxisArray(fill(Float64(default), length.(els)...), els...)
+    # membership pre-check instead of try/catch, so rows outside the sets don't pay the cost of
+    # an exception each
     axsets = map(Set, els)
     for r in eachrow(df)
-        val = r.Value
-        ismissing(val) && continue
-        if all(i -> coalesce(r[i] ∈ axsets[i], false), eachindex(axsets))
-            A[r[1:end-1]...] = val
-        end
-    end
-    return A
-end
-
-function read_subsets(in_data::XLSX.XLSXFile, tab_name)
-    df = DataFrame(XLSX.gettable(in_data[tab_name];first_row=1))
-
-    A=Dict()
-    for sub in unique(df.Subset)
-        A[sub]=[x for x in df[df.Subset .== sub .&& df.Value .== 1,1]]
-    end
-    return A
-end
-
-function create_daa(in_data::DataFrame, tab_name, els...) # els contains the Sets, col_names is the name of the columns in the df as symbols
-    df = in_data
-    # Initialize all combinations to zero:
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length.(els)...), els...)
-    # Fill in values from Excel; membership pre-check instead of try/catch.
-    # Missing value / missing key cells are skipped (old try/catch parity).
-    axsets = map(Set, els)
-    for r in eachrow(df)
-        # value is the last column (keys are r[1:end-1]); positional so it works
-        # whether the CSV names it :Value or :y across the dispatch read paths.
         val = r[end]
         ismissing(val) && continue
         if all(i -> coalesce(r[i] ∈ axsets[i], false), eachindex(axsets))
@@ -149,6 +118,9 @@ function create_daa(in_data::DataFrame, tab_name, els...) # els contains the Set
     end
     return A
 end
+
+create_daa(src::InputSource, tab_name, els...; default=0.0) =
+    create_daa(read_table(src, tab_name; first_row=1), tab_name, els...; default=default)
 
 """
     _entries(cond, A::DenseAxisArray)
@@ -160,147 +132,17 @@ _entries(cond, A::JuMP.Containers.DenseAxisArray) =
     [ntuple(d -> axes(A, d)[I[d]], ndims(A)) for I ∈ findall(cond, A.data)]
 
 """
-Create dense axis array initialized at a given value (`init_value` where the sheet has no row).
+    read_subsets(source, tab_name)
+
+The subsets of a tag table (`Par_Tag...ToSubsets`): subset name => the members tagged 1.
 """
-function create_daa_init(in_data, tab_name,init_value=0, els...) # els contains the Sets, col_names is the name of the columns in the df as symbols
-    df = DataFrame(XLSX.gettable(in_data[tab_name];first_row=1))
-    # Initialize all combinations to zero:
-    A = JuMP.Containers.DenseAxisArray(
-        ones(length.(els)...)*init_value, els...)
-    # Fill in values from Excel; membership pre-check instead of try/catch.
-    # Missing Value / missing key cells are skipped (old try/catch parity).
-    axsets = map(Set, els)
-    for r in eachrow(df)
-        val = r.Value
-        ismissing(val) && continue
-        if all(i -> coalesce(r[i] ∈ axsets[i], false), eachindex(axsets))
-            A[r[1:end-1]...] = val
-        end
+function read_subsets(src::InputSource, tab_name)
+    df = read_table(src, tab_name; first_row=1)
+
+    A=Dict()
+    for sub in unique(df.Subset)
+        A[sub]=[x for x in df[df.Subset .== sub .&& df.Value .== 1,1]]
     end
-    return A
-end
-
-function specified_demand_profile(time_series_data,Sets)
-
-    # Read table from Excel to DataFrame
-    # Tbl = XLSX.gettable(time_series_data["Par_SpecifiedDemandProfile"];first_row=1)
-    Tbl = XLSX.gettable(time_series_data["Par_SpecifiedDemandProfile"];
-        header=false,
-        infer_eltypes=true,
-        column_labels=[:Region, :Fuel, :Timeslice, :Year, :Value])
-    # return Tbl
-    df = DataFrame(Tbl)
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length(Sets.Region_full), length(Sets.Fuel), length(Sets.Timeslice), length(Sets.Year)),
-        Sets.Region_full, Sets.Fuel, Sets.Timeslice, Sets.Year)
-    for r in eachrow(df)
-        try
-            A[r[1:end-1]...] = r.Value
-        catch err
-            @debug err
-        end
-    end
-
-    # Instantiate data to zero
-    # A = zeros(Ti())
-
-    # for r in eachrow(df)
-    #     println(r)
-    # end
-
-    return A
-end
-
-function year_split(time_series_data,Sets)
-
-    # Read table from Excel to DataFrame
-    # Tbl = XLSX.gettable(time_series_data["Par_SpecifiedDemandProfile"];first_row=1)
-    Tbl = XLSX.gettable(time_series_data["Par_YearSplit"];
-        header=false,
-        infer_eltypes=true,
-        column_labels=[:Timeslice, :Year, :Value])
-    # return Tbl
-    df = DataFrame(Tbl)
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length(Sets.Timeslice), length(Sets.Year)),
-        Sets.Timeslice, Sets.Year)
-    for r in eachrow(df)
-        try
-            A[r[1:end-1]...] = r.Value
-        catch err
-            @debug err
-        end
-    end
-
-    # Instantiate data to zero
-    # A = zeros(Ti())
-
-    # for r in eachrow(df)
-    #     println(r)
-    # end
-
-    return A
-end
-
-function capacity_factor(time_series_data,Sets)
-
-    # Read table from Excel to DataFrame
-    # Tbl = XLSX.gettable(time_series_data["Par_SpecifiedDemandProfile"];first_row=1)
-    Tbl = XLSX.gettable(time_series_data["Par_CapacityFactor"];
-        header=false,
-        infer_eltypes=true,
-        column_labels=[:Region, :Technology, :Timeslice, :Year, :Value])
-    # return Tbl
-    df = DataFrame(Tbl)
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length(Sets.Region_full), length(Sets.Technology), length(Sets.Timeslice), length(Sets.Year)),
-        Sets.Region_full, Sets.Technology, Sets.Timeslice, Sets.Year)
-    for r in eachrow(df)
-        try
-            A[r[1:end-1]...] = r.Value
-        catch err
-            @debug err
-        end
-    end
-
-    # Instantiate data to zero
-    # A = zeros(Ti())
-
-    # for r in eachrow(df)
-    #     println(r)
-    # end
-
-    return A
-end
-
-function read_x_peakingDemand(time_series_data,Sets)
-
-    # Read table from Excel to DataFrame
-    # Tbl = XLSX.gettable(time_series_data["Par_SpecifiedDemandProfile"];first_row=1)
-    Tbl = XLSX.gettable(time_series_data["x_peaking_demand"];
-        header=false,
-        infer_eltypes=true,
-        column_labels=[:Region, :Sector, :Value])
-    # return Tbl
-    df = DataFrame(Tbl)
-    A = JuMP.Containers.DenseAxisArray(
-        zeros(length(Sets.Region_full), length(Sets.Sector)),
-        Sets.Region_full, Sets.Sector)
-    for r in eachrow(df)
-        try
-            A[r[1:end-1]...] = r.Value
-        catch err
-            @debug err
-        end
-    end
-
-    # Instantiate data to zero
-    # A = zeros(Ti())
-
-    # for r in eachrow(df)
-    #     println(r)
-    # end
-
     return A
 end
 
