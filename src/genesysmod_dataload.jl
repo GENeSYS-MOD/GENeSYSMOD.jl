@@ -26,6 +26,9 @@ function genesysmod_dataload(Switch; dispatch_week=nothing)
 
     Params, emp_Sets = read_params(in_data, copy(Sets), Switch, Tags) # copy sets to avoid problems when removing from the sets used to indexed the DAA
 
+    # TwoNodes: the aggregated region "Rest" has no rows in the data (see fill_rest_region!)
+    fill_rest_region!(Params, Switch.data_base_region, Switch.switch_dispatch)
+
     # delete world region from region set
     remove_dummy_regions!(𝓡, Switch.switch_dispatch)
 
@@ -105,6 +108,53 @@ function genesysmod_dataload(Switch; dispatch_week=nothing)
     update_inftechs_params!(Params, Sets, Switch.switch_infeasibility_tech, Switch.switch_dispatch)
 
     return Sets, Params, emp_Sets
+end
+
+"""
+    fill_rest_region!(Params, base_region, s_dispatch)
+
+For the `TwoNodes` dispatch only: give the aggregated region "Rest", which has no rows in the
+input data, the technology data of `base_region` (where that value is unset, the `World` value):
+availability, activity and emission ratios, costs, reserve-margin data, the regional emission
+limit and storage costs. `EmissionsPenalty` is the base region's, `MinStorageCharge` the World's.
+This reproduces what "Rest" received when every region inherited these values at read time.
+Other dispatch types and investment runs have no such region.
+"""
+fill_rest_region!(Params, base_region, s_dispatch) = nothing
+
+function fill_rest_region!(Params, base_region, ::TwoNodes)
+    for p ∈ (:AvailabilityFactor, :InputActivityRatio, :OutputActivityRatio, :CapitalCost, :FixedCost,
+             :VariableCost, :EmissionActivityRatio, :EmissionsPenaltyTagTechnology, :ReserveMargin,
+             :ReserveMarginTagFuel, :ReserveMarginTagTechnology, :RegionalAnnualEmissionLimit)
+        _fill_region!(getfield(Params, p), "Rest", base_region, 0.0)
+    end
+    _fill_region!(Params.CapitalCostStorage, "Rest", base_region, 0.01)   # 0.01: its default
+    _copy_region!(Params.EmissionsPenalty, "Rest", base_region)
+    _copy_region!(Params.MinStorageCharge, "Rest", "World")
+    return nothing
+end
+
+# entries of region r equal to `unset` take the value of region `from`, or else of World
+function _fill_region!(A, r, from, unset)
+    regions = collect(axes(A, 1))
+    ir, ib, iw = (findfirst(==(x), regions) for x ∈ (r, from, "World"))
+    ir === nothing && return A
+    rest = ntuple(_ -> Colon(), ndims(A.data) - 1)
+    base = ib === nothing ? fill(unset, size(A.data)[2:end]) : A.data[ib, rest...]
+    world = iw === nothing ? fill(unset, size(A.data)[2:end]) : A.data[iw, rest...]
+    s = @view A.data[ir, rest...]
+    s .= ifelse.(s .== unset, ifelse.(base .!= unset, base, ifelse.(world .!= unset, world, unset)), s)
+    return A
+end
+
+# region r takes all values of region `from`
+function _copy_region!(A, r, from)
+    regions = collect(axes(A, 1))
+    ir, ib = findfirst(==(r), regions), findfirst(==(from), regions)
+    (ir === nothing || ib === nothing) && return A
+    rest = ntuple(_ -> Colon(), ndims(A.data) - 1)
+    A.data[ir, rest...] = A.data[ib, rest...]
+    return A
 end
 
 function remove_dummy_regions!(regions, s_dispatch)
