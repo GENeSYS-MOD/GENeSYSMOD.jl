@@ -286,9 +286,11 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
         set_optimizer_attribute(model, "CPX_PARAM_PARALLELMODE", -1)
         set_optimizer_attribute(model, "CPX_PARAM_LPMETHOD", 4)
         set_optimizer_attribute(model, "CPX_PARAM_SOLUTIONTYPE", 2)
+        #set_optimizer_attribute(model, "CPX_PARAM_LPMETHOD", 2)
+        #set_optimizer_attribute(model, "CPX_PARAM_SOLUTIONTYPE", 0)
         #env = model.moi_backend.optimizer.model.env
         #CPLEX.CPXsetlogfilename(env, joinpath(resultdir,"Run_$(elmod_nthhour)_$(today()).log"), "w+")
-        #set_optimizer_attribute(model, "CPX_PARAM_BAROBJRNG", 1e+075)
+        set_optimizer_attribute(model, "CPX_PARAM_BAROBJRNG", 1e+075)
     elseif solver_name(model) == "HiGHS"
         set_optimizer_attribute(model, "solver", "ipm")
         #set_optimizer_attribute(model, "solver", "pdlp")
@@ -316,6 +318,7 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     println("data_file = $data_file")
     println("solver = $solver")
 
+    GC.gc(true)
     optimize!(model)
     t_solve_end = Dates.now()
 
