@@ -364,6 +364,40 @@ function genesysmod_bounds(model,Sets,Params, Vars,Settings,Switch,Maps)
         Params.CapitalCostStorage[r,s,y] = max(round(Params.CapitalCostStorage[r,s,y]/365*8760/Switch.elmod_nthhour/(24/Switch.elmod_hourstep),sigdigits=4),0.01)
     end end end
 
+    historic_capacity_lock!(Sets, Params, Vars, Switch)
+end
+
+"""
+    historic_capacity_lock!(Sets, Params, Vars, Switch)
+
+Limit new PowerSupply capacity in `Switch.historic_capacity_lock_year` to what the data asks
+for, i.e. to the historically installed capacity (0 = off). A PowerSupply technology gets
+`NewCapacity ≤ 0` in that year in every region where the data sets no minimum for it
+(`AnnualMinNewCapacity`, `TotalAnnualMinCapacity`, or a non-zero `GroupTotalAnnualMinCapacity`
+of a technology subset holding it in a region subset holding the region) and does not exempt it
+(`CapacityLockExemption`). It is an upper bound, as in GAMS (`NewCapacity.up`), and leaves fixed
+variables alone.
+"""
+function historic_capacity_lock!(Sets, Params, Vars, Switch)
+    y = Switch.historic_capacity_lock_year
+    y == 0 && return nothing
+    if y ∉ Sets.Year
+        @warn "historic_capacity_lock_year = $(y) is not a model year: no capacity is locked."
+        return nothing
+    end
+    group_min = Set{Tuple{String,String}}()
+    for (ts, techs) ∈ Params.Tags.TagTechnologyToSubsets, (rs, regs) ∈ Params.Tags.TagRegionToSubsets
+        Params.GroupTotalAnnualMinCapacity[ts,rs,y] != 0 || continue
+        for t ∈ techs, r ∈ regs
+            push!(group_min, (r,t))
+        end
+    end
+    for r ∈ Sets.Region_full, t ∈ intersect(Sets.Technology, Params.Tags.TagTechnologyToSubsets["PowerSupply"])
+        (Params.AnnualMinNewCapacity[r,t,y] == 0 && Params.TotalAnnualMinCapacity[r,t,y] == 0 &&
+            (r,t) ∉ group_min && Params.CapacityLockExemption[r,t] == 0) || continue
+        JuMP.is_fixed(Vars.NewCapacity[y,t,r]) || JuMP.set_upper_bound(Vars.NewCapacity[y,t,r], 0)
+    end
+    return nothing
 end
 
 function YearlyDifferenceMultiplier(y,Sets);

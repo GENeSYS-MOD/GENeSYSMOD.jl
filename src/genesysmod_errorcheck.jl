@@ -21,7 +21,8 @@ Hard checks (model aborts, like the GAMS `abort`):
   8. Demand without any producer: SpecifiedAnnualDemand set but no technology
      in the region outputs the fuel and no TradeRoute can import it
   9. Min > Max bound pairs (TotalAnnualMin/MaxCapacity, AnnualMin/Max
-     NewCapacity, GroupMin/MaxCapacity, activity lower/upper limits)
+     NewCapacity, GroupMin/MaxCapacity, activity lower/upper limits,
+     TotalAnnualMin/MaxProduction, StorageMin/MaxDuration)
  10. Annual emission limit below the exogenous emission floor (global and
      regional)
  11. SpecifiedDemandProfile defined but not summing to 1 over the timeslices
@@ -211,7 +212,7 @@ function genesysmod_errorcheck(Sets, Params, Switch)
         "SpecifiedAnnualDemand set but no technology outputs the fuel in the region and no TradeRoute can import it.")
 
     # 9 — Min > Max bound pairs
-    off = Tuple{String,String,String,Int}[]
+    off = Tuple[]
     for r ∈ 𝓡, t ∈ 𝓣, y ∈ 𝓨
         if Params.TotalAnnualMaxCapacity[r,t,y] < 999999 &&
            Params.TotalAnnualMinCapacity[r,t,y] > Params.TotalAnnualMaxCapacity[r,t,y]
@@ -232,6 +233,14 @@ function genesysmod_errorcheck(Sets, Params, Switch)
         if gmax[ts,rs,y] < 999999 && gmin[ts,rs,y] > gmax[ts,rs,y]
             push!(off, ("GroupMin>Max", string(ts), string(rs), y))
         end
+    end
+    for (r,t,f,y) ∈ _entries(>(0), Params.TotalAnnualMinProduction)
+        Params.TotalAnnualMinProduction[r,t,f,y] > Params.TotalAnnualMaxProduction[r,t,f,y] &&
+            push!(off, ("ProductionMin>Max", r, t, f, y))
+    end
+    for (r,s) ∈ _entries(>(0), Params.StorageMinDuration)
+        Params.StorageMinDuration[r,s] > Params.StorageMaxDuration[r,s] &&
+            push!(off, ("StorageMinDuration>Max", r, s))
     end
     report!(:error, "MinAboveMax", off,
         "A minimum bound exceeds its maximum counterpart — instantly infeasible.")

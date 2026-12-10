@@ -36,7 +36,7 @@ It reads scenario data from Excel, builds a large LP, solves it
   `genesysmod_errorcheck.gms`).
 - `projects/genesysmod_scenariodata_<name>.jl` — optional project scenario overlays
   (module `ScenarioData<Name>`), selected with `project_scenario` and applied after the
-  region scenario data.
+  region scenario data. None ship at the moment: scenario data lives in the input data.
 - `datastructures.jl` — `Sets`, `Parameters`, `Variables`, `Maps`, `Settings`,
   `Variable_Parameters` structs.
 - `utils.jl` — `create_daa` (builds parameter `DenseAxisArray`s),
@@ -107,15 +107,22 @@ This package is a port of the original GAMS model in the separate
 - `genesysmod_equ.jl` mirrors `genesysmod_equ.gms`; constraint names match.
   GAMS `$` conditions map to Julia `if` / guarded loops (`not X` → `== 0`);
   parameter index order must match exactly.
-- `genesysmod_scenariodata_europe.jl` mirrors
-  `genesysmod_scenariodata_europe.gms`. Its EnVis bounds apply only to the four
-  EnVis pathways; the 2025 historic-capacity lock is a `NewCapacity` upper bound
-  (GAMS `.up`), so a project overlay can lift it with `delete_upper_bound`.
-- `src/projects/*.jl` mirror `projects/*.gms`. In GAMS the `emissionPathway` switch
-  picks an `$ifthen` branch (`NECPEssentials` / `REPowerEU` / `Green` / `Trinity`);
-  the Julia overlay selects the equivalent branch with `if`. `man0euvre` holds the
-  pathway blocks, `PeakingSlackAdd`, and the `NECPCapacityPlans` data with the
-  `NECPCapacityExpansion` constraints.
+- Scenario data belongs in GENeSYS_MOD.data, not in model code. What the Europe
+  scenario file and the Man0EUvRE overlay used to set is now read from the data
+  (`Par_CurtailmentCostFactor`, `Par_TotalAnnualMax/MinProduction`,
+  `Par_MaxProductionShareOfDemand`, `Par_PeakingMarginAdd`, `Par_StorageMin/MaxDuration`,
+  `Par_TradeCapConvergenceYear`, `Par_CapacityLockExemption`; these sheets are required,
+  see `SCENARIO_DATA_SHEETS`) and turned into generic constraints (AAC4-AAC6, S8/S9, TrC8),
+  built for the investment model only. The 2025 historic-capacity lock is the switch
+  `historic_capacity_lock_year` (`historic_capacity_lock!` in `genesysmod_bounds.jl`), a
+  `NewCapacity` upper bound (GAMS `.up`).
+- The general bounds overwrite some data after reading it: with `switch_ccs = 1` the
+  AvailabilityFactor of every CCS technology (DAC included) comes from the CCS rule, and a
+  `TotalAnnualMaxCapacity` of 0 means "no limit" for fossil, CHP, transport and import
+  technologies. To switch such a technology off in the data, use `Par_AnnualMaxNewCapacity`
+  = 0 (with no residual capacity).
+- `src/projects/*.jl` (none ship now) would mirror `projects/*.gms`, selected with
+  `project_scenario`.
 
 ## Input data
 
