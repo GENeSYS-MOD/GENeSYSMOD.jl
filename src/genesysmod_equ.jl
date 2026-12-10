@@ -480,6 +480,14 @@ function genesysmod_equ(model,Sets,Params, Vars,Emp_Sets,Settings,Switch, Maps; 
           @constraint(model, (Params.GrowthRateTradeCapacity[r,rr,f,𝓨[i]]*YearlyDifferenceMultiplier(𝓨[i],Sets))*Vars.TotalTradeCapacity[𝓨[i-1],f,r,rr] >= Vars.NewTradeCapacity[𝓨[i],f,r,rr],
           base_name="TrC3_NewTradeCapacityLimitPowerLines|$(𝓨[i])|Power|$(r)|$(rr)")
         end
+        # TrC8: from the year the data gives on, the trade capacity r -> rr equals rr -> r
+        # (one direction per pair is enough; a pair given both ways with the same year is built once)
+        y0 = Params.TradeCapConvergenceYear[r,rr,f]
+        if y0 > 0 && 𝓨[i] >= y0 && !(rr < r && Params.TradeCapConvergenceYear[rr,r,f] == y0) &&
+            (f,rr,r) ∈ Maps.Set_Fuel_Regions
+          @constraint(model, Vars.TotalTradeCapacity[𝓨[i],f,r,rr] == Vars.TotalTradeCapacity[𝓨[i],f,rr,r],
+          base_name="TrC8_TradeCapacityConvergence|$(𝓨[i])|$(f)|$(r)|$(rr)")
+        end
       end
     end
 
@@ -913,6 +921,24 @@ function genesysmod_equ(model,Sets,Params, Vars,Emp_Sets,Settings,Switch, Maps; 
       @constraint(model, Vars.TotalTechnologyAnnualActivity[y,t,r] >= Params.TotalTechnologyAnnualActivityLowerLimit[r,t,y], base_name= "AAC3_TotalAnnualTechnologyActivityLowerLimit|$(y)|$(t)|$(r)")
     end
   end end end
+
+  # AAC4-AAC6: limits on the annual production of one fuel by one technology, wherever the data
+  # sets one (an absolute maximum or minimum, or a maximum share of the region's demand for that
+  # fuel). Investment model only, as the scenario code they replace.
+  if Switch.switch_dispatch isa NoDispatch
+    for (r,t,f,y) ∈ _entries(<(999999), Params.TotalAnnualMaxProduction)
+      @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] <= Params.TotalAnnualMaxProduction[r,t,f,y],
+      base_name="AAC4_TotalAnnualMaxProduction|$(y)|$(t)|$(f)|$(r)")
+    end
+    for (r,t,f,y) ∈ _entries(>(0), Params.TotalAnnualMinProduction)
+      @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] >= Params.TotalAnnualMinProduction[r,t,f,y],
+      base_name="AAC5_TotalAnnualMinProduction|$(y)|$(t)|$(f)|$(r)")
+    end
+    for (r,t,f,y) ∈ _entries(<(999999), Params.MaxProductionShareOfDemand)
+      @constraint(model, Vars.ProductionByTechnologyAnnual[y,t,f,r] <= Params.SpecifiedAnnualDemand[r,f,y]*Params.MaxProductionShareOfDemand[r,t,f,y],
+      base_name="AAC6_MaxProductionShareOfDemand|$(y)|$(t)|$(f)|$(r)")
+    end
+  end
   print("Cstr: Annual. Activity : ",Dates.now()-start,"\n")
 
   ################ Total Activity Constraints ##############
@@ -1171,6 +1197,23 @@ function genesysmod_equ(model,Sets,Params, Vars,Emp_Sets,Settings,Switch, Maps; 
             base_name="S7a_Add_E2PRatio_up|$(s)|$(𝓨[i])|$(r)")
             @constraint(model, Vars.TotalStorageCapacityAnnual[s,𝓨[i],r] >= sum(Vars.TotalCapacityAnnual[𝓨[i],t,r] * Params.StorageE2PRatio[s]* 0.0036 *(1/Switch.E2P_ratio_deviation_factor) for (t,m) ∈ charge_tm[s] if Params.TechnologyToStorage[t,s,m,𝓨[i]]!=0),
             base_name="S7b_Add_E2PRatio_low|$(s)|$(𝓨[i])|$(r)")
+            # S8/S9: minimum / maximum duration (hours of charging capacity) where the data sets
+            # one. The storage capacity is spelled out as in S1_jl.
+            if Params.StorageMinDuration[r,s] > 0 || Params.StorageMaxDuration[r,s] < 999999
+                storage_cap = sum(Vars.NewStorageCapacity[s,yy,r] for yy ∈ 𝓨
+                                  if (Params.OperationalLifeStorage[s] >= 𝓨[i]-yy && 𝓨[i]-yy >= 0); init=0) +
+                              Params.ResidualStorageCapacity[r,s,𝓨[i]]
+                charge_cap = sum(Vars.TotalCapacityAnnual[𝓨[i],t,r] for (t,m) ∈ charge_tm[s]
+                                 if Params.TechnologyToStorage[t,s,m,𝓨[i]] != 0; init=0)
+                if Params.StorageMinDuration[r,s] > 0
+                    @constraint(model, storage_cap >= charge_cap * Params.StorageMinDuration[r,s] * 0.0036,
+                    base_name="S8_StorageMinDuration|$(s)|$(𝓨[i])|$(r)")
+                end
+                if Params.StorageMaxDuration[r,s] < 999999
+                    @constraint(model, storage_cap <= charge_cap * Params.StorageMaxDuration[r,s] * 0.0036,
+                    base_name="S9_StorageMaxDuration|$(s)|$(𝓨[i])|$(r)")
+                end
+            end
         end
     end
   end end

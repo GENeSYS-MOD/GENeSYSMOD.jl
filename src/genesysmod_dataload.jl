@@ -1,4 +1,15 @@
 """
+Input sheets that hold what the region and project scenario code used to set at run time
+(curtailment cost, production limits, peaking margin addition, storage durations, trade
+capacity convergence, capacity lock exemptions). The model requires them, so that it never
+runs on data that predates them.
+"""
+const SCENARIO_DATA_SHEETS = ["Par_CurtailmentCostFactor", "Par_TotalAnnualMaxProduction",
+    "Par_TotalAnnualMinProduction", "Par_MaxProductionShareOfDemand", "Par_PeakingMarginAdd",
+    "Par_StorageMinDuration", "Par_StorageMaxDuration", "Par_TradeCapConvergenceYear",
+    "Par_CapacityLockExemption"]
+
+"""
 Internal function used in the run process to load the input data and create the reduced timeseries.
 """
 function genesysmod_dataload(Switch; dispatch_week=nothing)
@@ -116,7 +127,8 @@ end
 For the `TwoNodes` dispatch only: give the aggregated region "Rest", which has no rows in the
 input data, the technology data of `base_region` (where that value is unset, the `World` value):
 availability, activity and emission ratios, costs, reserve-margin data, the regional emission
-limit and storage costs. `EmissionsPenalty` is the base region's, `MinStorageCharge` the World's.
+limit and storage costs. `EmissionsPenalty` and `CurtailmentCostFactor` are the base region's,
+`MinStorageCharge` the World's.
 This reproduces what "Rest" received when every region inherited these values at read time.
 Other dispatch types and investment runs have no such region.
 """
@@ -131,6 +143,7 @@ function fill_rest_region!(Params, base_region, ::TwoNodes)
     _fill_region!(Params.CapitalCostStorage, "Rest", base_region, 0.01)   # 0.01: its default
     _copy_region!(Params.EmissionsPenalty, "Rest", base_region)
     _copy_region!(Params.MinStorageCharge, "Rest", "World")
+    _copy_region!(Params.CurtailmentCostFactor, "Rest", base_region)
     return nothing
 end
 
@@ -514,7 +527,19 @@ function read_params(in_data, Sets, Switch, Tags)
     TotalAnnualMinCapacityInvestment = DenseArray(zeros(length.([𝓡, 𝓣, 𝓨])...), 𝓡, 𝓣, 𝓨)
     TotalTechnologyModelPeriodActivityLowerLimit = DenseArray(zeros(length.([𝓡, 𝓣])...), 𝓡, 𝓣)
 
-    CurtailmentCostFactor = DenseArray(fill(0.1,length.([𝓡, 𝓕, 𝓨])...), 𝓡, 𝓕, 𝓨)
+    # Sheets that hold what the region and project scenario code used to set. Data without
+    # them is older than this model version: stop instead of running without those limits.
+    missing_sheets = setdiff(SCENARIO_DATA_SHEETS, XLSX.sheetnames(in_data))
+    isempty(missing_sheets) || error("The input data has no sheet $(join(missing_sheets, ", ")). " *
+        "It was produced by an older GENeSYS_MOD.data release; use the data release listed in COMPATIBILITY.md.")
+    CurtailmentCostFactor = create_daa_init(in_data, "Par_CurtailmentCostFactor", 0.1, 𝓡, 𝓕, 𝓨)
+    TotalAnnualMaxProduction = create_daa_init(in_data, "Par_TotalAnnualMaxProduction", 999999, 𝓡, 𝓣, 𝓕, 𝓨)
+    TotalAnnualMinProduction = create_daa(in_data, "Par_TotalAnnualMinProduction", 𝓡, 𝓣, 𝓕, 𝓨)
+    MaxProductionShareOfDemand = create_daa_init(in_data, "Par_MaxProductionShareOfDemand", 999999, 𝓡, 𝓣, 𝓕, 𝓨)
+    StorageMinDuration = create_daa(in_data, "Par_StorageMinDuration", 𝓡, 𝓢)
+    StorageMaxDuration = create_daa_init(in_data, "Par_StorageMaxDuration", 999999, 𝓡, 𝓢)
+    TradeCapConvergenceYear = create_daa(in_data, "Par_TradeCapConvergenceYear", 𝓡, 𝓡, 𝓕)
+    CapacityLockExemption = create_daa(in_data, "Par_CapacityLockExemption", 𝓡, 𝓣)
     TradeLossFactor = DenseArray(zeros(length.([𝓕, 𝓨])...), 𝓕, 𝓨)
     TradeRouteInstalledCapacity = DenseArray(zeros(length.([𝓡, 𝓡, 𝓕, 𝓨])...), 𝓡, 𝓡, 𝓕, 𝓨)
     TradeLossBetweenRegions = DenseArray(zeros(length.([𝓡, 𝓡, 𝓕, 𝓨])...), 𝓡, 𝓡, 𝓕, 𝓨)
@@ -523,10 +548,10 @@ function read_params(in_data, Sets, Switch, Tags)
     YearSplit = DenseArray(ones(length.([𝓛, 𝓨])...) * 1/length(𝓛), 𝓛, 𝓨)
     TimeDepEfficiency = DenseArray(ones(length.([𝓡, 𝓣, 𝓛, 𝓨])...), 𝓡, 𝓣, 𝓛, 𝓨)
     x_peakingDemand = DenseArray(zeros(length.([𝓡, 𝓢𝓮])...),𝓡, 𝓢𝓮)
-    # Capacity margin required on top of peak demand; scenario data may set a
-    # region-specific addition (PeakingSlackAdd), applied in genesysmod_equ.
+    # Capacity margin required on top of peak demand; the data may set a region-specific
+    # addition (Par_PeakingMarginAdd -> PeakingSlackAdd), applied in genesysmod_equ.
     PeakingSlack = DenseArray(fill(Float64(Switch.set_peaking_slack), length(𝓡), length(𝓨)), 𝓡, 𝓨)
-    PeakingSlackAdd = DenseArray(zeros(length(𝓡)), 𝓡)
+    PeakingSlackAdd = create_daa(in_data, "Par_PeakingMarginAdd", 𝓡)
 
 
     TradeCosts = DenseArray(zeros(length.([𝓡, 𝓕, 𝓨, 𝓡])...), 𝓡, 𝓕, 𝓨, 𝓡)
@@ -615,7 +640,9 @@ function read_params(in_data, Sets, Switch, Tags)
     ModalSplitByFuelAndModalType,EFactorConstruction, EFactorOM,
     EFactorManufacturing, EFactorFuelSupply, EFactorCoalJobs,CoalSupply, CoalDigging,
     RegionalAdjustmentFactor, LocalManufacturingFactor, DeclineRate,x_peakingDemand,
-    StorageE2PRatio, PeakingSlack, PeakingSlackAdd)
+    StorageE2PRatio, PeakingSlack, PeakingSlackAdd,
+    TotalAnnualMaxProduction, TotalAnnualMinProduction, MaxProductionShareOfDemand,
+    StorageMinDuration, StorageMaxDuration, TradeCapConvergenceYear, CapacityLockExemption)
 
     return Params, emp_Sets
 end
@@ -739,6 +766,14 @@ function get_aggregate_params(Params_Full, Sets, Sets_full)
     RegionalModelPeriodEmissionLimit = Params_Full.RegionalModelPeriodEmissionLimit[𝓡,:]
 
     CurtailmentCostFactor = Params_Full.CurtailmentCostFactor[𝓡,:,𝓨]
+    # the limits below only bind the investment model; the dispatch carries them unused
+    TotalAnnualMaxProduction = Params_Full.TotalAnnualMaxProduction[𝓡,:,:,𝓨]
+    TotalAnnualMinProduction = Params_Full.TotalAnnualMinProduction[𝓡,:,:,𝓨]
+    MaxProductionShareOfDemand = Params_Full.MaxProductionShareOfDemand[𝓡,:,:,𝓨]
+    StorageMinDuration = Params_Full.StorageMinDuration[𝓡,:]
+    StorageMaxDuration = Params_Full.StorageMaxDuration[𝓡,:]
+    TradeCapConvergenceYear = Params_Full.TradeCapConvergenceYear[𝓡,𝓡,:]
+    CapacityLockExemption = Params_Full.CapacityLockExemption[𝓡,:]
     TradeLossFactor = Params_Full.TradeLossFactor[:,𝓨]
     TradeRouteInstalledCapacity = Params_Full.TradeRouteInstalledCapacity[𝓡,𝓡,:,𝓨]
 
@@ -800,7 +835,9 @@ function get_aggregate_params(Params_Full, Sets, Sets_full)
     ModalSplitByFuelAndModalType,EFactorConstruction, EFactorOM,
     EFactorManufacturing, EFactorFuelSupply, EFactorCoalJobs,CoalSupply, CoalDigging,
     RegionalAdjustmentFactor, LocalManufacturingFactor, DeclineRate,x_peakingDemand,
-    StorageE2PRatio, PeakingSlack, PeakingSlackAdd)
+    StorageE2PRatio, PeakingSlack, PeakingSlackAdd,
+    TotalAnnualMaxProduction, TotalAnnualMinProduction, MaxProductionShareOfDemand,
+    StorageMinDuration, StorageMaxDuration, TradeCapConvergenceYear, CapacityLockExemption)
 return Params
 end
 
