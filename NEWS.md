@@ -29,6 +29,31 @@ Release Notes
   only overwrote explicit zeros in `Par_AvailabilityFactor` (87 entries of the test data, 640
   of the Man0EUvRE NECP workbook), which now stay 0. Results change where those
   technologies were used.
+- **Scenario data moved into the input data.** `genesysmod_scenariodata_europe.jl` and the
+  `man0euvre` project overlay are removed; what they set at run time now comes from
+  GENeSYS_MOD.data, which must be a release with the new sheets (the model stops otherwise):
+  - New input sheets: `Par_TotalAnnualMaxProduction`, `Par_TotalAnnualMinProduction` and
+    `Par_MaxProductionShareOfDemand` (limits on the annual production of a fuel by a
+    technology, new constraints AAC4-AAC6), `Par_StorageMinDuration` / `Par_StorageMaxDuration`
+    (S8/S9), `Par_TradeCapConvergenceYear` (equal trade capacity in both directions from that
+    year, TrC8), `Par_CurtailmentCostFactor` (0.1 where not given, as before) and
+    `Par_PeakingMarginAdd` (read into `PeakingSlackAdd`). The new constraints are built for the
+    investment model only.
+  - New switch `historic_capacity_lock_year` (default 0 = off): in that year no new PowerSupply
+    capacity is built unless the data sets a minimum for it or exempts it
+    (`Par_CapacityLockExemption`). The Europe scenario file applied it for 2025; Europe runs now
+    pass `historic_capacity_lock_year=2025`.
+  - `project_scenario = "man0euvre"` no longer exists: use `"none"` with the EnVis data.
+  - The EnVis runs give the same model as before. Differences: ETS can no longer be traded
+    structurally (the tag is in the data, so the ETS trade rows are not built, as in GAMS); DAC,
+    the DE CCS technologies and PT coal are switched off by `AnnualMaxNewCapacity = 0` instead of
+    their availability or a fixed capacity; some values computed at run time before (oil-boiler
+    minimum, road modal split) differ in the last digit after the data pipeline.
+  - Europe runs outside the EnVis pathways now get the Europe items (DAC off, waste CHP limits,
+    heat pump and geothermal shares, oil-boiler minimum, curtailment cost 45), as in GAMS; before,
+    Julia applied them to the EnVis pathways only.
+  - The classic dispatch now sees the same data as the investment run (the scenario file was never
+    applied to it); the TwoNodes region "Rest" takes the base region's curtailment cost.
 
 ## v4.5.0
 Compatible with GENeSYS_MOD.data v1.2.x and GENeSYS_MOD.gms v4.1.x (the Man0EUvRE 2.0

@@ -43,8 +43,12 @@ include("genesysmod_levelizedcosts.jl")
 include("genesysmod_emissionintensity.jl")
 include("genesysmod_dispatch.jl")
 include("genesysmod_dispatch_power.jl")
+# Optional scenario code: src/genesysmod_scenariodata_<model_region>.jl and project overlays in
+# src/projects/ (none ship at the moment: the scenario data lives in GENeSYS_MOD.data).
 include.(filter(f-> occursin(r".jl$",f) && occursin("scenariodata",f), readdir(joinpath(pkgdir(GENeSYSMOD,"src")))))
-include.(joinpath.("projects", filter(f-> occursin(r".jl$",f) && occursin("scenariodata",f), readdir(joinpath(pkgdir(GENeSYSMOD,"src"),"projects")))))
+let projects = joinpath(pkgdir(GENeSYSMOD), "src", "projects")
+    isdir(projects) && include.(joinpath.("projects", filter(f-> occursin(r".jl$",f) && occursin("scenariodata",f), readdir(projects))))
+end
 
 export genesysmod, genesysmod_dispatch
 export genesysmod_build_model, genesysmod_build_model_dispatch

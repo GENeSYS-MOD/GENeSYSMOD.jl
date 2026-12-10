@@ -274,7 +274,8 @@ for the Buildings and Industry sector across the year. This is a lower bound. Un
 - **`RegionalModelPeriodEmissionLimit ::JuMP.Containers.DenseAxisArray`** Total model period
     upper limit for a specific emission generated in a certain modelled region.\n
 - **`CurtailmentCostFactor ::JuMP.Containers.DenseAxisArray`** Costs per curtailed unit of
-    activity for certain fuels and years.\n
+    activity for certain fuels and years (`Par_CurtailmentCostFactor`; 0.1 where the data
+    gives no value).\n
 - **`TradeRoute ::JuMP.Containers.DenseAxisArray`** Sets the distance in km from one region
     to another. Also controls the ability to trade on fuel from a region to another.\n
 - **`TradeCosts ::JuMP.Containers.DenseAxisArray`** Costs for trading one unit of energy from
@@ -323,8 +324,28 @@ for the Buildings and Industry sector across the year. This is a lower bound. Un
 - **`PeakingSlack ::JuMP.Containers.DenseAxisArray`** Capacity margin required on top of
     peak demand, per region and year. Initialised from `set_peaking_slack`. Unit: Factor.\n
 - **`PeakingSlackAdd ::JuMP.Containers.DenseAxisArray`** Region-specific addition to
-    `PeakingSlack`, set by scenario data and applied from `set_peaking_startyear` on.
-    Defaults to 0. Unit: Factor.\n
+    `PeakingSlack`, read from `Par_PeakingMarginAdd` and applied from `set_peaking_startyear`
+    on. Defaults to 0. Unit: Factor.\n
+- **`TotalAnnualMaxProduction ::JuMP.Containers.DenseAxisArray`** Upper limit on the annual
+    production of a fuel by a technology, per region and year (`Par_TotalAnnualMaxProduction`).
+    999999 (no value in the data) means no limit. Unit: PJ.\n
+- **`TotalAnnualMinProduction ::JuMP.Containers.DenseAxisArray`** Lower limit on the annual
+    production of a fuel by a technology, per region and year (`Par_TotalAnnualMinProduction`).
+    0 means no limit. Unit: PJ.\n
+- **`MaxProductionShareOfDemand ::JuMP.Containers.DenseAxisArray`** Upper limit on the annual
+    production of a fuel by a technology, as a share of the region's `SpecifiedAnnualDemand`
+    of that fuel (`Par_MaxProductionShareOfDemand`). 999999 means no limit. Unit: Factor.\n
+- **`StorageMinDuration ::JuMP.Containers.DenseAxisArray`** Minimum storage duration per region:
+    the energy capacity must hold at least this many hours of the charging capacity
+    (`Par_StorageMinDuration`). 0 means no limit. Unit: h.\n
+- **`StorageMaxDuration ::JuMP.Containers.DenseAxisArray`** Maximum storage duration per region
+    (`Par_StorageMaxDuration`). 999999 means no limit. Unit: h.\n
+- **`TradeCapConvergenceYear ::JuMP.Containers.DenseAxisArray`** Year from which the trade
+    capacity from one region to another must equal the capacity in the opposite direction
+    (`Par_TradeCapConvergenceYear`). 0 means never.\n
+- **`CapacityLockExemption ::JuMP.Containers.DenseAxisArray`** 1 exempts a technology in a
+    region from the historic capacity lock (`historic_capacity_lock_year`)
+    (`Par_CapacityLockExemption`).\n
 - **`TagDemandFuelToSector ::JuMP.Containers.DenseAxisArray`** Tag to link fuels to sectors.\n
 - **`TagElectricTechnology ::JuMP.Containers.DenseAxisArray`** Indicate if a technology is
     considered to be "direct electrification".\n
@@ -453,6 +474,14 @@ struct Parameters <: InputClass
 
     PeakingSlack ::JuMP.Containers.DenseAxisArray
     PeakingSlackAdd ::JuMP.Containers.DenseAxisArray
+
+    TotalAnnualMaxProduction ::JuMP.Containers.DenseAxisArray
+    TotalAnnualMinProduction ::JuMP.Containers.DenseAxisArray
+    MaxProductionShareOfDemand ::JuMP.Containers.DenseAxisArray
+    StorageMinDuration ::JuMP.Containers.DenseAxisArray
+    StorageMaxDuration ::JuMP.Containers.DenseAxisArray
+    TradeCapConvergenceYear ::JuMP.Containers.DenseAxisArray
+    CapacityLockExemption ::JuMP.Containers.DenseAxisArray
 end
 
 const VarDenseIS = JuMP.Containers.DenseAxisArray{VariableRef, 2, Tuple{Vector{Int}, Vector{String}}, Tuple{JuMP.Containers._AxisLookup{Dict{Int, Int}}, JuMP.Containers._AxisLookup{Dict{String, Int}}}}
@@ -865,6 +894,12 @@ run that will be read to fix some decision variables.\n
 - **`project_scenario ::String`** Optional project-specific scenario overlay, loaded after
   the region scenario data from `src/projects/genesysmod_scenariodata_<project_scenario>.jl`.
   Default `"none"` (no overlay). Requesting an overlay that does not exist aborts the run.\n
+- **`historic_capacity_lock_year ::Int16`** Year in which new PowerSupply capacity is limited to
+  what the data asks for (historically installed capacity). In that year a PowerSupply
+  technology gets no new capacity in a region unless the data sets a minimum for it there
+  (`AnnualMinNewCapacity`, `TotalAnnualMinCapacity`, or a `GroupTotalAnnualMinCapacity` of a
+  subset holding it) or exempts it (`CapacityLockExemption`). Set as an upper bound on
+  `NewCapacity`. Default 0 = off; the Europe runs use 2025.\n
 """
 struct Switch <: InputClass
     StartYear :: Int16
@@ -922,6 +957,7 @@ struct Switch <: InputClass
     switch_results_db ::Int8
     switch_endogenous_specifieddemandforecasting ::Int8
     project_scenario ::String
+    historic_capacity_lock_year ::Int16
 end
 
 """
