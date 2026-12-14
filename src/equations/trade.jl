@@ -134,9 +134,12 @@ function add_pipeline_accounting!(ctx::ModelContext, d, cs)
 
   # one (r,rr) per gas-trade pair: Set_Fuel_Regions has a triple per gas fuel,
   # so dropping the fuel repeats each pair -> unique() avoids duplicate TrPA1* rows.
-  set_regions = unique([(y,z) for (x,y,z) ∈ Maps.Set_Fuel_Regions if x in intersect(𝓕,Params.Tags.TagFuelToSubsets["GasFuels"])])
+  set_regions = unique([(y,z) for (x,y,z) ∈ Maps.Set_Fuel_Regions if x in fuels_tagged(d.Subsets, "GasFuels")])
+  # the gas fuels traded between each pair, in the order of Set_Fuel_Regions (the same for every y and l)
+  pair_fuels = Dict((r,rr) => [x for (x,y,z) ∈ Maps.Set_Fuel_Regions if (y == r) && (z == rr) && (x in fuels_tagged(d.Subsets, "GasFuels"))]
+    for (r,rr) ∈ set_regions)
   for y ∈ 𝓨 for l ∈ 𝓛 for (r,rr) ∈ set_regions
-    fuels= [x for (x,y,z) ∈ Maps.Set_Fuel_Regions if (y == r) && (z == rr) && (x in intersect(𝓕,Params.Tags.TagFuelToSubsets["GasFuels"]))]
+    fuels= pair_fuels[(r,rr)]
     add_pipeline_row!(ctx.opts.h2_blending, model, Vars, Params, y, l, r, rr, fuels)
   end end end
 

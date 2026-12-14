@@ -28,12 +28,11 @@ function add_peaking!(pk::Peaking, ctx::ModelContext, d, cs)
     RenewableCapacityFactorReduction = Switch.set_peaking_res_cf
     MinThermalShare = Switch.set_peaking_min_thermal
     for y ∈ 𝓨 for r ∈ 𝓡
-      techs = [x for (x,y) ∈ Maps.Set_Tech_FuelIn if y == "Power"]
       @constraint(model,
       Vars.PeakingDemand[y,r] ==
         sum(Vars.UseByTechnologyAnnual[y,t,"Power",r]/GWh_to_PJ*Params.x_peakingDemand[r,se]/8760
           #Demand per Year in PJ             to Gwh     Highest peak hour value   /number hours per year
-        for se ∈ 𝓢𝓮 for t ∈ setdiff(techs,Params.Tags.TagTechnologyToSubsets["StorageDummies"]) if Params.x_peakingDemand[r,se] != 0 && Params.Tags.TagTechnologyToSector[t,se] != 0)
+        for se ∈ 𝓢𝓮 for t ∈ using_untagged(d.Subsets, "Power", "StorageDummies") if Params.x_peakingDemand[r,se] != 0 && Params.Tags.TagTechnologyToSector[t,se] != 0)
       + Params.SpecifiedAnnualDemand[r,"Power",y]/GWh_to_PJ*Params.x_peakingDemand[r,"Power"]/8760,
       base_name="PC1_PowerPeakingDemand|$(y)|$(r)")
 
@@ -41,12 +40,12 @@ function add_peaking!(pk::Peaking, ctx::ModelContext, d, cs)
       Vars.PeakingCapacity[y,r] ==
         sum((SumCapacityFactor[r,t,y] < length(𝓛) ? Vars.TotalCapacityAnnual[y,t,r]*Params.AvailabilityFactor[r,t,y]*RenewableCapacityFactorReduction*(SumCapacityFactor[r,t,y]/length(𝓛)) : 0)
         + (SumCapacityFactor[r,t,y] >= length(𝓛) ? Vars.TotalCapacityAnnual[y,t,r]*Params.AvailabilityFactor[r,t,y] : 0)
-        for t ∈ setdiff(𝓣,Params.Tags.TagTechnologyToSubsets["StorageDummies"]) if ((t,"Power") in Maps.Set_Tech_FuelOut && sum(Params.OutputActivityRatio[r,t,"Power",m,y] for m ∈ Maps.Tech_MO[t]) != 0)),
+        for t ∈ techs_untagged(d.Subsets, "StorageDummies") if ((t,"Power") in Maps.Set_Tech_FuelOut && sum(Params.OutputActivityRatio[r,t,"Power",m,y] for m ∈ Maps.Tech_MO[t]) != 0)),
         base_name="PC2_PowerPeakingCapacity|$(y)|$(r)")
 
       if y >= Switch.set_peaking_startyear
         @constraint(model,
-        Vars.PeakingCapacity[y,r] + (pk.with_trade ? sum(Vars.TotalTradeCapacity[y,"Power",rr,r] for rr ∈ [z for (f,x,z) in Maps.Set_Fuel_Regions if f == "Power" && x == r]) : 0)
+        Vars.PeakingCapacity[y,r] + (pk.with_trade ? sum(Vars.TotalTradeCapacity[y,"Power",rr,r] for rr ∈ trade_partners(d.Subsets, "Power", r)) : 0)
         + (pk.with_storages ? sum(Vars.TotalCapacityAnnual[y,t,r] for t ∈ StorageDummies_techs if (sum(Params.OutputActivityRatio[r,t,"Power",m,y] for m ∈ Maps.Tech_MO[t];init=0) != 0 && sum(sum(Params.TechnologyToStorage[t,:,m,y]) for m ∈ Maps.Tech_MO[t];init=0) != 0)) : 0)
         >= Vars.PeakingDemand[y,r]*Params.PeakingSlack[r,y],
         base_name="PC3_PeakingConstraint|$(y)|$(r)")

@@ -25,7 +25,7 @@ function add_modal_split!(::TwoNodes, ctx::ModelContext, d)
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
     for y ∈ 𝓨
-      for f ∈ intersect(Sets.Fuel, Params.Tags.TagFuelToSubsets["TransportFuels"])
+      for f ∈ fuels_tagged(d.Subsets, "TransportFuels")
           for l ∈ 𝓛 for mt ∈ 𝓜𝓽
             demand_split = sum(Params_full.SpecifiedAnnualDemand[r,f,y]*Params_full.ModalSplitByFuelAndModalType[r,f,y,mt]*Params_full.SpecifiedDemandProfile[r,f,l,y] for r in Region_Full if r!=𝓡[1])
             @constraint(model,
@@ -37,7 +37,7 @@ function add_modal_split!(::TwoNodes, ctx::ModelContext, d)
           end end
 
         for mt ∈ 𝓜𝓽 for r ∈ 𝓡
-          if sum(Params.Tags.TagTechnologyToModalType[:,:,mt]) != 0 && sum(Params.OutputActivityRatio[r,:,f,:,y]) != 0
+          if modal_type_used(d.Subsets, mt) && fuel_output_nonzero(d.Subsets, r, f, y)
             for l ∈ 𝓛
               @constraint(model,
               sum(Params.Tags.TagTechnologyToModalType[t,m,mt]*Vars.RateOfActivity[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y]*Params.YearSplit[l,y] for (t,m) ∈ LoopSetOutput[(r,f,y)]) == Vars.ProductionSplitByModalType[mt,l,r,f,y],
@@ -76,7 +76,7 @@ function add_modal_split!(::AbstractDispatchType, ctx::ModelContext, d)
   (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
      fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel) = d
     for r ∈ 𝓡 for y ∈ 𝓨
-      for f ∈ intersect(Sets.Fuel, Params.Tags.TagFuelToSubsets["TransportFuels"])
+      for f ∈ fuels_tagged(d.Subsets, "TransportFuels")
         if Params.SpecifiedAnnualDemand[r,f,y] != 0
           for l ∈ 𝓛 for mt ∈ 𝓜𝓽
             @constraint(model,
@@ -86,7 +86,7 @@ function add_modal_split!(::AbstractDispatchType, ctx::ModelContext, d)
         end
 
         for mt ∈ 𝓜𝓽
-          if sum(Params.Tags.TagTechnologyToModalType[:,:,mt]) != 0 && sum(Params.OutputActivityRatio[r,:,f,:,y]) != 0
+          if modal_type_used(d.Subsets, mt) && fuel_output_nonzero(d.Subsets, r, f, y)
             for l ∈ 𝓛
               @constraint(model,
               sum(Params.Tags.TagTechnologyToModalType[t,m,mt]*Vars.RateOfActivity[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y]*Params.YearSplit[l,y] for (t,m) ∈ LoopSetOutput[(r,f,y)]) == Vars.ProductionSplitByModalType[mt,l,r,f,y],

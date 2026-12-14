@@ -23,10 +23,10 @@ function add_storage!(ctx::ModelContext, d, cs)
     @constraint(model,
     sum((sum(Vars.RateOfActivity[𝓨[i],l,t,m,r] * Params.TechnologyToStorage[t,s,m,𝓨[i]] * Params.YearSplit[l,𝓨[i]] for (t,m) ∈ charge_tm[s] if Params.TechnologyToStorage[t,s,m,𝓨[i]]>0)
               - sum(Vars.RateOfActivity[𝓨[i],l,t,m,r] / Params.TechnologyFromStorage[t,s,m,𝓨[i]] * Params.YearSplit[l,𝓨[i]] for (t,m) ∈ discharge_tm[s] if Params.TechnologyFromStorage[t,s,m,𝓨[i]]>0)) for l ∈ 𝓛)
-              - sum(trade_storage_ratio(Switch.switch_dispatch, storage_ratio, s, f, 𝓨[i], r) for f ∈ 𝓕 if Params.Tags.TagCanFuelBeTraded[f] != 0) == 0,
+              - sum(trade_storage_ratio(Switch.switch_dispatch, storage_ratio, s, f, 𝓨[i], r) for f ∈ tradable_fuels(d.Subsets)) == 0,
               base_name="S3_StorageRefilling|$(r)|$(s)|$(𝓨[i])")
 
-    @constraint(model, Vars.StorageLevelYearStart[s,𝓨[i],r] + sum(trade_storage_ratio(Switch.switch_dispatch, storage_ratio, s, f, 𝓨[i], r) for f ∈ 𝓕 if Params.Tags.TagCanFuelBeTraded[f] != 0) ==  Vars.StorageLevelYearFinish[s,𝓨[i],r],
+    @constraint(model, Vars.StorageLevelYearStart[s,𝓨[i],r] + sum(trade_storage_ratio(Switch.switch_dispatch, storage_ratio, s, f, 𝓨[i], r) for f ∈ tradable_fuels(d.Subsets)) ==  Vars.StorageLevelYearFinish[s,𝓨[i],r],
     base_name="S4_StorageLevelYearFinish|$(s)|$(𝓨[i])|$(r)")
 
     for j ∈ eachindex(𝓛)

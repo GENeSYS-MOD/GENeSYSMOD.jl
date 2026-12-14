@@ -85,10 +85,10 @@ opts(; kw...) = G.model_options(legacy(; kw...))
                 @test hasmethod(G.add_reserve_margin!, Tuple{D, S, ctx, Any, Any})
             end
             for S in concrete(G.AbstractInvestLimit)
-                @test hasmethod(G.add_investment_limits!, Tuple{D, S, ctx})
+                @test hasmethod(G.add_investment_limits!, Tuple{D, S, ctx, Any})
             end
             for S in concrete(G.AbstractCCSOption)
-                @test hasmethod(G.add_ccs_limits!, Tuple{D, S, ctx})
+                @test hasmethod(G.add_ccs_limits!, Tuple{D, S, ctx, Any})
             end
         end
         # blocks and terms selected by the dispatch type alone

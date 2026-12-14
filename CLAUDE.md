@@ -29,8 +29,15 @@ It reads scenario data (Excel or CSV, from GENeSYS_MOD.data), builds a large LP,
   `read_table`, `has_table`.
 - `genesysmod_dataload.jl` — reads the input data; `make_mapping`, `read_sets`.
 - `genesysmod_dec.jl` — JuMP variable declarations.
-- `genesysmod_equ.jl` — constraint generation. Largest file; the build hot path.
-  Prints per-section timings (`Cstr: ...`).
+- `genesysmod_equ.jl` — constraint generation: the ordered list of the blocks in
+  `equations/*.jl` (`add_*!(ctx, d, cs)`). Prints per-section timings (`Cstr: ...`).
+- `equations/derived.jl`, `equations/conditions.jl` — conditions and subsets that several
+  blocks test, computed once per build: `d.TechAvailable`, `d.TechVintages`,
+  `d.StorageVintages`, `cs.CapAllowed` (the capacity snapshot after CA1/CA2) and the
+  `SubsetCache` accessors (`techs_producing`, `producing_tagged`, `fuels_tagged`, ...). Use them
+  instead of writing the expression out again; `test/test_conditions.jl` checks each one against
+  the expression it replaced. Keep distinct conditions distinct (`AF < 1`, `== 0` vs `!(> 0)`,
+  `TechnologyToStorage > 0` vs `!= 0`).
 - `genesysmod_bounds.jl`, `genesysmod_settings.jl` — bounds and run settings.
 - `genesysmod_variable_parameter.jl`, `genesysmod_results.jl`,
   `genesysmod_results_raw.jl` — post-solve result processing.

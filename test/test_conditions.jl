@@ -1,6 +1,6 @@
-# The precomputed conditions of the constraint blocks (src/equations/derived.jl) against the
-# expressions they replaced, copied here as they were written in each block, for every index of
-# the test data. The state is taken where genesysmod_equ takes it: the
+# The precomputed conditions and subsets of the constraint blocks (src/equations/derived.jl,
+# conditions.jl) against the expressions they replaced, copied here as they were written in each
+# block, for every index of the test data. The state is taken where genesysmod_equ takes it: the
 # capacity snapshot right after CA1/CA2.
 
 using Test
@@ -36,6 +36,7 @@ mismatches(a, b, sets...) = [idx for idx in Iterators.product(sets...) if !same(
     (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub) = cs
     𝓡, 𝓣, 𝓨, 𝓕, 𝓛, 𝓢, 𝓜𝓽 = Sets.Region_full, Sets.Technology, Sets.Year, Sets.Fuel, Sets.Timeslice, Sets.Storage, Sets.ModalType
     Tags = Params.Tags
+    c = d.Subsets
 
     @testset "the test data exercise both outcomes" begin
         @test 0 < count(d.TechAvailable.data) < length(d.TechAvailable.data)
@@ -108,5 +109,53 @@ mismatches(a, b, sets...) = [idx for idx in Iterators.product(sets...) if !same(
         r, t = first(𝓡), first(𝓣)
         @test all(sum(Params.FixedCost[r,t,yy] for yy ∈ 𝓨 if (y-yy < OL[t]) && (y-yy >= 0); init=0.0) ===
                   sum(Params.FixedCost[r,t,yy] for yy ∈ d.TechVintages[(y,t)]; init=0.0) for y ∈ 𝓨)
+    end
+
+    @testset "technology and fuel subsets" begin
+        TS = Tags.TagTechnologyToSubsets
+        produced(f) = [x for (x,y) ∈ Maps.Set_Tech_FuelOut if y == f]   # SC4/SC5, CCS1 (and RE1: [t for (t,y) ∈ ... if y == f])
+        for f ∈ 𝓕
+            @test G.techs_producing(c, f) == produced(f)
+            @test G.techs_using(c, f) == [x for (x,y) ∈ Maps.Set_Tech_FuelIn if y == f]
+            for tag in ("StorageDummies", "Renewables", "CCS")
+                @test G.producing_tagged(c, f, tag) == intersect(produced(f), TS[tag])
+            end
+            @test G.fuel_has_tag(c, f, "TransportFuels") == (f ∈ Tags.TagFuelToSubsets["TransportFuels"])
+            for r ∈ 𝓡
+                @test G.trade_partners(c, f, r) == [z for (ff,x,z) in Maps.Set_Fuel_Regions if ff == f && x == r]
+            end
+        end
+        @test G.produced_fuels(c) == unique([y for (x,y) ∈ Maps.Set_Tech_FuelOut])
+        @test G.tradable_fuels(c) == [f for f ∈ 𝓕 if Tags.TagCanFuelBeTraded[f] != 0]
+        for t ∈ 𝓣
+            @test G.fuels_produced_by(c, t) == [y for (x,y) ∈ Maps.Set_Tech_FuelOut if x == t]
+            for tag in ("PhaseInSet", "PhaseOutSet")
+                @test G.tech_has_tag(c, t, tag) == (t ∈ TS[tag])
+            end
+        end
+        @test G.techs_tagged(c, "Renewables") == intersect(Sets.Technology, TS["Renewables"])
+        @test G.techs_tagged(c, "CCS") == intersect(𝓣, TS["CCS"])
+        @test G.techs_untagged(c, "StorageDummies") == setdiff(𝓣, TS["StorageDummies"])
+        @test G.using_untagged(c, "Power", "StorageDummies") ==
+            setdiff([x for (x,y) ∈ Maps.Set_Tech_FuelIn if y == "Power"], TS["StorageDummies"])
+        @test G.fuels_tagged(c, "TransportFuels") == intersect(Sets.Fuel, Tags.TagFuelToSubsets["TransportFuels"])
+        gas = intersect(𝓕, Tags.TagFuelToSubsets["GasFuels"])
+        @test G.fuels_tagged(c, "GasFuels") == gas
+        for (r,rr) ∈ unique([(y,z) for (x,y,z) ∈ Maps.Set_Fuel_Regions if x in gas])
+            @test [x for (x,y,z) ∈ Maps.Set_Fuel_Regions if (y == r) && (z == rr) && (x in gas)] ==
+                  [x for (x,y,z) ∈ Maps.Set_Fuel_Regions if (y == r) && (z == rr) && (x in G.fuels_tagged(c, "GasFuels"))]
+        end
+        # transport T2/T3 conditions
+        for mt ∈ 𝓜𝓽
+            @test G.modal_type_used(c, mt) == (sum(Tags.TagTechnologyToModalType[:,:,mt]) != 0)
+        end
+        @test isempty(mismatches((r,f,y) -> sum(Params.OutputActivityRatio[r,:,f,:,y]) != 0,
+            (r,f,y) -> G.fuel_output_nonzero(c, r, f, y), 𝓡, 𝓕, 𝓨))
+        # a kept list is the same object on every call, and the calls above did not change it
+        @test G.techs_tagged(c, "CCS") === G.techs_tagged(c, "CCS") == intersect(𝓣, TS["CCS"])
+        # a tag the data lacks fails where the original expression failed: on use
+        @test_throws KeyError G.techs_tagged(c, "NoSuchTag")
+        @test_throws KeyError G.producing_tagged(c, "Power", "NoSuchTag")
+        @test_throws KeyError G.tech_has_tag(c, first(𝓣), "NoSuchTag")
     end
 end

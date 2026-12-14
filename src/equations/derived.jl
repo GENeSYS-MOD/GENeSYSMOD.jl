@@ -117,10 +117,11 @@ function compute_derived(ctx::ModelContext)
   # StorageVintages[(s,y)]: the same for storages, whose life is inclusive (OperationalLifeStorage >= y - yy)
   StorageVintages = Dict((s,y) => [yy for yy ∈ 𝓨 if (Params.OperationalLifeStorage[s] >= y-yy && y-yy >= 0)]
     for s ∈ 𝓢 for y ∈ 𝓨)
+  Subsets = SubsetCache(Params, Sets, Maps)
 
   return (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
     fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel,
-    TechAvailable, TechVintages, StorageVintages)
+    TechAvailable, TechVintages, StorageVintages, Subsets)
 end
 
 """
