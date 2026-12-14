@@ -18,6 +18,7 @@ using CondaPkg
 using PythonCall
 using LibGit2
 using Downloads
+using TOML
 
 const DenseArray = JuMP.Containers.DenseAxisArray
 
@@ -25,6 +26,7 @@ const LATEST_DATA_VERSION = "v1.2.0"
 
 include("datastructures.jl")
 include("options.jl")
+include("switch.jl")
 include("genesysmod_input.jl")
 include("utils.jl")
 include("genesysmod_db.jl")
@@ -76,6 +78,12 @@ export genesysmod_build_model, genesysmod_build_model_dispatch
 export NoInfeasibilityTechs, WithInfeasibilityTechs # for use with the switch infeasibility_techs
 export OneNodeSimple, TwoNodes, OneNodeStorage, PowerSectorDispatch
 export NoRawResult, CSVResult, TXTResult, TXTandCSV
+export Switch, read_switches, write_switches, model_options, legacy_switches # the switches of a run
+export NoRamping, Ramping, NoInvestLimit, InvestLimit, NoCCS, WithCCS # model options, for use with Switch
+export UnweightedEmissions, WeightedEmissions, PerTimesliceActivity, IntertemporalActivity
+export NoBlending, PartialBlending, FullBlending, NoPipelineAccounting
+export NoBaseYearBounds, BaseYearBounds, SoftBaseYearBounds, DebugSlackOnly
+export NoPeaking, Peaking, NoReserve, ReserveMargin, NoEmployment, Employment
 export update_and_process_data, fetch_data_release
 export release_dbs, retry_db_writes
 

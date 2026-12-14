@@ -32,3 +32,11 @@ solver_log=false
 );
 
 @test termination_status(model) == MOI.OPTIMAL
+
+# the switch file of the run and its output_switches table read back to the switches of the run
+let res = joinpath(pkgdir(GENeSYSMOD),"test","TestData","Results")
+    @test read_switches(joinpath(res, "switches_europe_MinimalExample_globalLimit_inv_run.toml");
+        DNLPsolver=Ipopt.Optimizer) == data["Switch"]
+    @test read_switches(joinpath(res, "output_switches_europe_MinimalExample_globalLimit_inv_run.csv");
+        DNLPsolver=Ipopt.Optimizer) == data["Switch"]
+end

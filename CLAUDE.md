@@ -57,8 +57,12 @@ It reads scenario data (Excel or CSV, from GENeSYS_MOD.data), builds a large LP,
   (= `extr_str_results`): re-running a scenario first purges its rows from every
   table, a new scenario name appends. Independent of the CSV switch.
 - **Run configuration** is recorded with the results: every `Switch` field is
-  written to an `output_switches` table/CSV, so a run's exact setup travels with
-  its outputs.
+  written to an `output_switches` table/CSV, and every run writes
+  `switches_<region>_<pathway>_<scenario>_<extr_str>.toml` (`write_switches`, `src/switch.jl`).
+  `read_switches` reads any of them back into a `Switch`; `genesysmod(switch; solver)` runs it.
+- **Switch construction:** `Switch(; ...)` (defaults in `SWITCH_DEFAULTS`, equal to those of
+  `genesysmod`; a test checks it). The entry points build their Switch with it; model options
+  can be given as types (`OPTION_KEYWORDS`, `legacy_switches`), `model_options` derives them.
 - **Input-data dump**: `switch_test_data_load = 1` dumps the fully processed
   input parameters into the same file as `input_*` tables (one per parameter
   and per set, real dimension names, `Params.Tags` included) and stops before

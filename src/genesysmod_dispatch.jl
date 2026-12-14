@@ -39,66 +39,52 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
     write_reduced_timeserie = 0
     load_reduced_timeserie = 0
 
-    if !isdir(resultdir)
-        mkdir(resultdir)
-    end
+    switch = Switch(; year=year, DNLPsolver=DNLPsolver, model_region=model_region,
+        data_base_region=data_base_region, data_file=data_file, hourly_data_file=hourly_data_file,
+        threads=threads, emissionPathway=emissionPathway, emissionScenario=emissionScenario,
+        socialdiscountrate=socialdiscountrate, inputdir=inputdir, resultdir=resultdir,
+        switch_infeasibility_tech=switch_infeasibility_tech, switch_investLimit=switch_investLimit,
+        switch_ccs=switch_ccs, switch_ramping=switch_ramping, switch_weighted_emissions=switch_weighted_emissions,
+        set_symmetric_transmission=set_symmetric_transmission,
+        switch_hydrogen_blending_share=switch_hydrogen_blending_share,
+        set_storagelevelstart_up=set_storagelevelstart_up, set_storagelevelstart_down=set_storagelevelstart_down,
+        E2P_ratio_deviation_factor=E2P_ratio_deviation_factor, switch_intertemporal=switch_intertemporal,
+        switch_base_year_bounds=switch_base_year_bounds,
+        switch_base_year_bounds_debugging=switch_base_year_bounds_debugging,
+        switch_peaking_capacity=switch_peaking_capacity, set_peaking_slack=set_peaking_slack,
+        set_peaking_minrun_share=set_peaking_minrun_share, set_peaking_res_cf=set_peaking_res_cf,
+        set_peaking_min_thermal=set_peaking_min_thermal, set_peaking_startyear=set_peaking_startyear,
+        switch_peaking_with_storages=switch_peaking_with_storages, switch_peaking_with_trade=switch_peaking_with_trade,
+        switch_peaking_minrun=switch_peaking_minrun, switch_employment_calculation=switch_employment_calculation,
+        switch_endogenous_employment=switch_endogenous_employment, employment_data_file=employment_data_file,
+        switch_dispatch=switch_dispatch, elmod_nthhour=elmod_nthhour, elmod_starthour=elmod_starthour,
+        elmod_dunkelflaute=elmod_dunkelflaute, # elmod_daystep/_hourstep: Switch sets them from elmod_nthhour
+        switch_raw_results=switch_raw_results, switch_processed_results=switch_processed_results,
+        write_reduced_timeserie=write_reduced_timeserie, load_reduced_timeserie=load_reduced_timeserie,
+        switch_LCOE_calc=switch_LCOE_calc, extr_str_results=extr_str_results, extr_str_dispatch=extr_str_dispatch,
+        switch_reserve=switch_reserve, switch_errorcheck=switch_errorcheck, switch_results_db=switch_results_db,
+        switch_endogenous_specifieddemandforecasting=switch_endogenous_specifieddemandforecasting,
+        project_scenario="none", # the dispatch build applies no scenario data
+        historic_capacity_lock_year=0) # capacities come from the investment run
+    return genesysmod_build_model_dispatch(switch; dispatch_week=dispatch_week)
+end
 
-    switch = Switch(year,
-    DNLPsolver,
-    model_region,
-    data_base_region,
-    data_file,
-    hourly_data_file,
-    threads,
-    emissionPathway,
-    emissionScenario,
-    socialdiscountrate,
-    inputdir,
-    resultdir,
-    switch_infeasibility_tech,
-    switch_investLimit,
-    switch_ccs,
-    switch_ramping,
-    switch_weighted_emissions,
-    set_symmetric_transmission,
-    switch_hydrogen_blending_share,
-    set_storagelevelstart_up,
-    set_storagelevelstart_down,
-    E2P_ratio_deviation_factor,
-    switch_intertemporal,
-    switch_base_year_bounds,
-    switch_base_year_bounds_debugging,
-    switch_peaking_capacity,
-    set_peaking_slack,
-    set_peaking_minrun_share,
-    set_peaking_res_cf,
-    set_peaking_min_thermal,
-    set_peaking_startyear,
-    switch_peaking_with_storages,
-    switch_peaking_with_trade,
-    switch_peaking_minrun,
-    switch_employment_calculation,
-    switch_endogenous_employment,
-    employment_data_file,
-    switch_dispatch,
-    elmod_nthhour,
-    elmod_starthour,
-    elmod_dunkelflaute,
-    elmod_daystep,
-    elmod_hourstep,
-    switch_raw_results,
-    switch_processed_results,
-    write_reduced_timeserie,
-    load_reduced_timeserie,
-    switch_LCOE_calc,
-    extr_str_results,
-    extr_str_dispatch,
-    switch_reserve,
-    switch_errorcheck,
-    switch_results_db,
-    switch_endogenous_specifieddemandforecasting,
-    "none", # project_scenario: the dispatch build applies no scenario data
-    0) # historic_capacity_lock_year: capacities come from the investment run
+"""
+    genesysmod_build_model_dispatch(switch::Switch; dispatch_week=nothing) -> (model, case)
+
+Build the dispatch model described by `switch` (its `switch_dispatch` is the dispatch type)
+without solving it. The investment run whose capacities it fixes must have written its results.
+"""
+function genesysmod_build_model_dispatch(switch::Switch; dispatch_week=nothing)
+    switch.switch_dispatch isa NoDispatch && throw(ArgumentError("switch_dispatch is NoDispatch(): give the " *
+        "dispatch type, e.g. Switch(switch; switch_dispatch=OneNodeSimple(\"DE\"))"))
+    if switch.switch_dispatch isa PowerSectorDispatch
+        return genesysmod_build_model_power_dispatch(switch.switch_dispatch; _power_dispatch_kwargs(switch)...,
+            dispatch_week=dispatch_week)
+    end
+    if !isdir(switch.resultdir[])
+        mkdir(switch.resultdir[])
+    end
 
     starttime= Dates.now()
     model= JuMP.Model()
@@ -204,6 +190,50 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
     switch_dispatch=switch_dispatch, switch_reserve = switch_reserve,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
     switch_iis=switch_iis,dispatch_week=dispatch_week, switch_results_db=switch_results_db);
+    return _solve_dispatch(model, case, starttime; solver=solver, switch_iis=switch_iis, solver_log=solver_log,
+        solver_attr=solver_attr)
+end
+
+"""
+    genesysmod_dispatch(switch::Switch; solver, dispatch_week=nothing, switch_iis=1, solver_log=true,
+        solver_attr=Dict())
+
+Run the dispatch model described by `switch` (see `Switch`, `read_switches`; its `switch_dispatch`
+is the dispatch type): build, solve and write the results, as `genesysmod_dispatch(; ...)` does
+with the same settings.
+"""
+function genesysmod_dispatch(switch::Switch; solver, dispatch_week=nothing, switch_iis=1, solver_log=true,
+    solver_attr=Dict())
+    if switch.switch_dispatch isa PowerSectorDispatch
+        _write_run_switches(switch, switch.extr_str_dispatch)
+        return genesysmod_power_dispatch(switch.switch_dispatch; solver=solver, _power_dispatch_kwargs(switch)...,
+            threads=Int(switch.threads), extr_str_dispatch=switch.extr_str_dispatch, dispatch_week=dispatch_week,
+            solver_log=solver_log, solver_attr=solver_attr, switch_results_db=Int(switch.switch_results_db))
+    end
+    starttime = Dates.now()
+    model, case = genesysmod_build_model_dispatch(switch; dispatch_week=dispatch_week)
+    return _solve_dispatch(model, case, starttime; solver=solver, switch_iis=switch_iis, solver_log=solver_log,
+        solver_attr=solver_attr)
+end
+
+# the keywords of the power sector dispatch that come from the switches
+_power_dispatch_kwargs(switch::Switch) = (year=Int(switch.StartYear), model_region=switch.model_region,
+    data_base_region=switch.data_base_region, data_file=switch.data_file, hourly_data_file=switch.hourly_data_file,
+    emissionPathway=switch.emissionPathway, emissionScenario=switch.emissionScenario, inputdir=switch.inputdir,
+    resultdir=switch.resultdir[], switch_raw_results=switch.switch_raw_results, extr_str_results=switch.extr_str_results)
+
+# The solve and result steps of a dispatch run.
+function _solve_dispatch(model, case, starttime; solver, switch_iis, solver_log, solver_attr)
+    # the run settings these steps use, under the names of the keywords of genesysmod_dispatch
+    switch = case["Switch"]
+    resultdir = switch.resultdir[]   # the directory given to the run (the dispatch subfolder is set below)
+    threads = Int(switch.threads)
+    model_region = switch.model_region
+    data_base_region = switch.data_base_region
+    data_file = switch.data_file
+    switch_processed_results = switch.switch_processed_results
+    _write_run_switches(switch, switch.extr_str_dispatch)
+
     Sets = case["Sets"]
     Params = case["Params"]
     Vars = case["Vars"]

@@ -2,9 +2,10 @@
 # concrete type per mode, so that constraint blocks are selected by multiple dispatch instead of
 # `if Switch.switch_xxx == 1` checks.
 #
-# For now the options are derived from the existing Switch by `model_options` (the keyword API is
-# unchanged); `model_options` reproduces the legacy semantics exactly: every legacy check of the
-# form `== 1` maps to the "on" type and any other value to the "off" type.
+# The Switch stores the legacy integer switches; `model_options` derives the options from them with
+# the legacy semantics exactly (every legacy check of the form `== 1` maps to the "on" type and any
+# other value to the "off" type), and `Switch(; option=...)` sets them from options
+# (`legacy_switches`, in switch.jl).
 
 """AbstractRamping - ramping constraints R1-R3, MRC1, RC1-RC2 (legacy `switch_ramping`)."""
 abstract type AbstractRamping end
@@ -71,6 +72,13 @@ struct DebugSlackOnly <: AbstractBaseYearBounds
     bigM::Float64
 end
 
+"""
+    SoftBaseYearBounds()
+
+Soft base-year bounds with the penalty of the legacy switches (bigM = 1000).
+"""
+SoftBaseYearBounds() = SoftBaseYearBounds(1000.0)
+
 """AbstractPeaking - peaking capacity PC1-PC4 (legacy `switch_peaking_*` and `set_peaking_*`)."""
 abstract type AbstractPeaking end
 """NoPeaking - no peaking constraints."""
@@ -87,6 +95,16 @@ struct Peaking <: AbstractPeaking
     with_trade::Bool
     minrun::Bool
 end
+
+"""
+    Peaking(; slack=1.0, minrun_share=0.15, res_cf=0.5, min_thermal=0.25, startyear=2030,
+        with_storages=true, with_trade=true, minrun=false)
+
+Peaking constraints with the given settings (defaults: those of `genesysmod`).
+"""
+Peaking(; slack=1.0, minrun_share=0.15, res_cf=0.5, min_thermal=0.25, startyear=2030, with_storages=true,
+    with_trade=true, minrun=false) =
+    Peaking(slack, minrun_share, res_cf, min_thermal, startyear, with_storages, with_trade, minrun)
 
 """AbstractReserve - reserve margin RM1-RM3 (legacy `switch_reserve`)."""
 abstract type AbstractReserve end
@@ -105,6 +123,14 @@ struct Employment <: AbstractEmployment
     calculation::Bool
     endogenous::Bool
 end
+
+"""
+    Employment(file; calculation=true, endogenous=false)
+
+Employment calculation with the employment data in `file`.
+"""
+Employment(file::AbstractString; calculation::Bool=true, endogenous::Bool=false) =
+    Employment(String(file), calculation, endogenous)
 
 """
 All model options of one run, as types. Made from a Switch by `model_options`.

@@ -2,6 +2,21 @@ Release Notes
 =============
 
 ## Unreleased
+- **Switches as a value, model options as types, switch files.** `Switch(; ...)` builds the
+  switches of a run from the keywords of `genesysmod`, with the same defaults, and
+  `Switch(s; ...)` copies one with changes. The model options can be given as types instead of
+  their integer switches: `ramping=Ramping()`, `invest_limit`, `ccs`, `emissions`, `activity`,
+  `h2_blending=PartialBlending(0.37)`, `base_year_bounds=SoftBaseYearBounds()`,
+  `peaking=Peaking(; startyear=2035)`, `reserve`, `employment` (an option and one of its integer
+  switches cannot be given together); `model_options(s)` gives them back. `genesysmod`,
+  `genesysmod_build_model`, `genesysmod_dispatch` and `genesysmod_build_model_dispatch` take a
+  Switch as well as the keywords, which keep working unchanged.
+  Every run writes its switches to `switches_<region>_<pathway>_<scenario>_<extr_str>.toml` in
+  the result directory; `read_switches` reads such a file, the `output_switches` CSV of a run or
+  the `output_switches` table of the results database back into a Switch, and
+  `write_switches` saves one. The NLP solver is not stored. When `elmod_daystep` and
+  `elmod_hourstep` are given, the solver log and IIS files of a run started from a Switch are
+  named after the resulting `elmod_nthhour` (the keyword entry points keep the value given).
 - New dispatch type `PowerSectorDispatch()`: port of `genesysmod_dispatch.gms`, an hourly
   dispatch of the power sector only, for all regions at once (the other dispatch types cover
   all sectors of one region). It builds its own LP from the investment results and the hourly

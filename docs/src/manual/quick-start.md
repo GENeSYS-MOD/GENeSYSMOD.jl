@@ -68,6 +68,40 @@ using GENeSYSMOD
 
 You can then run the model by running the function `genesysmod` with the appropriate `Switch`.
 
+### Switches, model options and switch files
+
+The keywords of `genesysmod` are the switches of the run. They can also be collected in a
+`Switch` first, with the same keywords and defaults:
+
+```julia
+using GENeSYSMOD, HiGHS, Ipopt
+s = Switch(; elmod_nthhour=244, DNLPsolver=Ipopt.Optimizer, inputdir="Inputdata",
+    resultdir="Results", data_file="RegularParameters_Europe_EnVis_NECPEssentials",
+    hourly_data_file="Timeseries_Europe_EnVis_NECPEssentials", model_region="europe",
+    ramping=Ramping(), peaking=Peaking(; startyear=2035), h2_blending=PartialBlending(0.37))
+model, case = genesysmod(s; solver=HiGHS.Optimizer)
+```
+
+The model options can be given as types (`ramping`, `invest_limit`, `ccs`, `emissions`,
+`activity`, `h2_blending`, `base_year_bounds`, `peaking`, `reserve`, `employment`) or as their
+legacy integer switches (`switch_ramping = 1`, ...), but not both. `model_options(s)` gives the
+options of a Switch, and `Switch(s; switch_ccs=0)` a copy with changes.
+
+Every run writes its switches to `switches_<region>_<pathway>_<scenario>_<extr_str>.toml` in
+the result directory. Read them back to repeat or vary a run:
+
+```julia
+s = read_switches("Results/switches_europe_NECPEssentials_globalLimit_inv_run.toml";
+    DNLPsolver=Ipopt.Optimizer)
+genesysmod(Switch(s; extr_str_results="rerun"); solver=HiGHS.Optimizer)
+```
+
+`read_switches` also reads the `output_switches` table that runs with processed results write
+to CSV, and the one in the results database (`read_switches("Results/genesysmod_db.duckdb";
+scenario="inv_run")`). `write_switches(path, s)` saves a Switch. The NLP solver is not stored in
+these files. A dispatch run takes a Switch too: `genesysmod_dispatch(s; solver, dispatch_week)`,
+with the dispatch type in `switch_dispatch`.
+
 
 ## Using the published dataset
 

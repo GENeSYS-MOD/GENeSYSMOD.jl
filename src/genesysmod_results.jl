@@ -1039,11 +1039,7 @@ function genesysmod_results(model,Sets, Params, VarPar, Vars, Switch, Settings, 
     # Run configuration: every Switch field -> (Switch, Value), so the exact
     # setup of a run is recorded with the results. Not _round4-ed (string/mixed
     # values). Flows to CSV (switch_processed_results) and DuckDB (switch_results_db).
-    output_switches = DataFrame(Switch=String[], Value=String[])
-    for fn in fieldnames(typeof(Switch))
-        v = getfield(Switch, fn)
-        push!(output_switches, (string(fn), v isa Base.RefValue ? string(v[]) : string(v)))
-    end
+    output_switches = switches_table(Switch)
     processed_tables = Dict(
         "output_production" => _round4(output_energy_balance),
         "output_annual_production" => _round4(output_energy_balance_annual),

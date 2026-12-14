@@ -25,9 +25,10 @@ macro track(name, expr)
 end
 
 @testset verbose=true "GENeSYS-MOD" begin
-    # unit tests of the option types and the input readers
+    # unit tests of the option types, the switches and the input readers
     @testset verbose=true "Unit tests" begin
         include("test_options.jl")
+        include("test_switch.jl")
         include("test_input.jl")
     end
     @testset "Investment Run" begin

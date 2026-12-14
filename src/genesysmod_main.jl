@@ -21,82 +21,47 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
     extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",switch_iis=1,
     project_scenario="none", historic_capacity_lock_year=0)
 
-    if elmod_nthhour != 0 && (elmod_daystep !=0 || elmod_hourstep !=0)
-        @warn "Both elmod_nthhour and elmod_daystep/elmod_hourstep are defined.
-         elmod_nthhour will be ignored. To use it, change elmod_daystep/elmod_hourstep to 0"
-    elseif elmod_nthhour == 0 && elmod_daystep ==0 && elmod_hourstep ==0
-        @warn "Both elmod_nthhour and elmod_daystep/elmod_hourstep are 0.
-         Set a value to at least one of them."
-    elseif elmod_nthhour != 0 && elmod_daystep ==0 && elmod_hourstep ==0
-        elmod_daystep = elmod_nthhour ÷ 24
-        elmod_hourstep = elmod_nthhour % 24
-    elseif elmod_nthhour == 0
-        elmod_nthhour = elmod_daystep*24 + elmod_hourstep
+    switch = Switch(; year=year, DNLPsolver=DNLPsolver, model_region=model_region,
+        data_base_region=data_base_region, data_file=data_file, hourly_data_file=hourly_data_file,
+        threads=threads, emissionPathway=emissionPathway, emissionScenario=emissionScenario,
+        socialdiscountrate=socialdiscountrate, inputdir=inputdir, resultdir=resultdir,
+        switch_infeasibility_tech=switch_infeasibility_tech, switch_investLimit=switch_investLimit,
+        switch_ccs=switch_ccs, switch_ramping=switch_ramping, switch_weighted_emissions=switch_weighted_emissions,
+        set_symmetric_transmission=set_symmetric_transmission,
+        switch_hydrogen_blending_share=switch_hydrogen_blending_share,
+        set_storagelevelstart_up=set_storagelevelstart_up, set_storagelevelstart_down=set_storagelevelstart_down,
+        E2P_ratio_deviation_factor=E2P_ratio_deviation_factor, switch_intertemporal=switch_intertemporal,
+        switch_base_year_bounds=switch_base_year_bounds,
+        switch_base_year_bounds_debugging=switch_base_year_bounds_debugging,
+        switch_peaking_capacity=switch_peaking_capacity, set_peaking_slack=set_peaking_slack,
+        set_peaking_minrun_share=set_peaking_minrun_share, set_peaking_res_cf=set_peaking_res_cf,
+        set_peaking_min_thermal=set_peaking_min_thermal, set_peaking_startyear=set_peaking_startyear,
+        switch_peaking_with_storages=switch_peaking_with_storages, switch_peaking_with_trade=switch_peaking_with_trade,
+        switch_peaking_minrun=switch_peaking_minrun, switch_employment_calculation=switch_employment_calculation,
+        switch_endogenous_employment=switch_endogenous_employment, employment_data_file=employment_data_file,
+        switch_dispatch=NoDispatch(), elmod_nthhour=elmod_nthhour, elmod_starthour=elmod_starthour,
+        elmod_dunkelflaute=elmod_dunkelflaute, elmod_daystep=elmod_daystep, elmod_hourstep=elmod_hourstep,
+        switch_raw_results=switch_raw_results, switch_processed_results=switch_processed_results,
+        write_reduced_timeserie=write_reduced_timeserie, load_reduced_timeserie=load_reduced_timeserie,
+        switch_LCOE_calc=switch_LCOE_calc, extr_str_results=extr_str_results, extr_str_dispatch=extr_str_dispatch,
+        switch_reserve=switch_reserve, switch_errorcheck=switch_errorcheck, switch_results_db=switch_results_db,
+        switch_endogenous_specifieddemandforecasting=switch_endogenous_specifieddemandforecasting,
+        project_scenario=project_scenario, historic_capacity_lock_year=historic_capacity_lock_year)
+    return genesysmod_build_model(switch)
+end
+
+"""
+    genesysmod_build_model(switch::Switch) -> (model, case)
+
+Build the model of the investment run described by `switch` (see `Switch`, `read_switches`)
+without solving it.
+"""
+function genesysmod_build_model(switch::Switch)
+    switch.switch_dispatch isa NoDispatch || throw(ArgumentError("this Switch is for a dispatch run " *
+        "($(switch.switch_dispatch)); build it with genesysmod_build_model_dispatch"))
+    if !isdir(switch.resultdir[])
+        mkdir(switch.resultdir[])
     end
-
-    if !isdir(resultdir)
-        mkdir(resultdir)
-    end
-
-    elmod_nthhour = Int(elmod_daystep * 24 + elmod_hourstep)
-    switch_dispatch = NoDispatch()
-
-    switch = Switch(year,
-    DNLPsolver,
-    model_region,
-    data_base_region,
-    data_file,
-    hourly_data_file,
-    threads,
-    emissionPathway,
-    emissionScenario,
-    socialdiscountrate,
-    inputdir,
-    resultdir,
-    switch_infeasibility_tech,
-    switch_investLimit,
-    switch_ccs,
-    switch_ramping,
-    switch_weighted_emissions,
-    set_symmetric_transmission,
-    switch_hydrogen_blending_share,
-    set_storagelevelstart_up,
-    set_storagelevelstart_down,
-    E2P_ratio_deviation_factor,
-    switch_intertemporal,
-    switch_base_year_bounds,
-    switch_base_year_bounds_debugging,
-    switch_peaking_capacity,
-    set_peaking_slack,
-    set_peaking_minrun_share,
-    set_peaking_res_cf,
-    set_peaking_min_thermal,
-    set_peaking_startyear,
-    switch_peaking_with_storages,
-    switch_peaking_with_trade,
-    switch_peaking_minrun,
-    switch_employment_calculation,
-    switch_endogenous_employment,
-    employment_data_file,
-    switch_dispatch,
-    elmod_nthhour,
-    elmod_starthour,
-    elmod_dunkelflaute,
-    elmod_daystep,
-    elmod_hourstep,
-    switch_raw_results,
-    switch_processed_results,
-    write_reduced_timeserie,
-    load_reduced_timeserie,
-    switch_LCOE_calc,
-    extr_str_results,
-    extr_str_dispatch,
-    switch_reserve,
-    switch_errorcheck,
-    switch_results_db,
-    switch_endogenous_specifieddemandforecasting,
-    project_scenario,
-    historic_capacity_lock_year)
 
     model= JuMP.Model()
 
@@ -235,6 +200,42 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     switch_iis=switch_iis, project_scenario=project_scenario,
     historic_capacity_lock_year=historic_capacity_lock_year);
     t_build_end = Dates.now()
+    return _solve_model(model, case, starttime, t_build_end; solver=solver, switch_iis=switch_iis,
+        solver_log=solver_log, solver_attr=solver_attr, switch_test_data_load=switch_test_data_load,
+        switch_dump_input_data=switch_dump_input_data, log_nthhour=elmod_nthhour)
+end
+
+"""
+    genesysmod(switch::Switch; solver, switch_iis=1, solver_log=true, solver_attr=Dict(),
+        switch_test_data_load=0, switch_dump_input_data=0)
+
+Run the investment model described by `switch` (see `Switch`, `read_switches`): build, solve
+and write the results, as `genesysmod(; ...)` does with the same settings.
+"""
+function genesysmod(switch::Switch; solver, switch_iis=1, solver_log=true, solver_attr=Dict(),
+    switch_test_data_load=0, switch_dump_input_data=0)
+    starttime = Dates.now()
+    model, case = genesysmod_build_model(switch)
+    t_build_end = Dates.now()
+    return _solve_model(model, case, starttime, t_build_end; solver=solver, switch_iis=switch_iis,
+        solver_log=solver_log, solver_attr=solver_attr, switch_test_data_load=switch_test_data_load,
+        switch_dump_input_data=switch_dump_input_data, log_nthhour=switch.elmod_nthhour)
+end
+
+# The solve and result steps of an investment run.
+function _solve_model(model, case, starttime, t_build_end; solver, switch_iis, solver_log, solver_attr,
+    switch_test_data_load, switch_dump_input_data, log_nthhour)
+    # the run settings these steps use, under the names of the keywords of genesysmod
+    switch = case["Switch"]
+    resultdir = switch.resultdir[]
+    elmod_nthhour = log_nthhour     # the value given to genesysmod, used in the names of log files
+    threads = Int(switch.threads)
+    model_region = switch.model_region
+    data_base_region = switch.data_base_region
+    data_file = switch.data_file
+    switch_processed_results = switch.switch_processed_results
+    _write_run_switches(switch, switch.extr_str_results)
+
     Sets = case["Sets"]
     Params = case["Params"]
     Vars = case["Vars"]
