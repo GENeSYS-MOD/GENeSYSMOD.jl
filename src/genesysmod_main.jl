@@ -59,6 +59,22 @@ without solving it.
 function genesysmod_build_model(switch::Switch)
     switch.switch_dispatch isa NoDispatch || throw(ArgumentError("this Switch is for a dispatch run " *
         "($(switch.switch_dispatch)); build it with genesysmod_build_model_dispatch"))
+    model, Sets, Params, Emp_Sets, Maps, Vars, Settings, _tb = _build_inputs(switch)
+
+    #
+    # ####### Including Equations #############
+    #
+
+    considered_duals = genesysmod_equ(model,Sets,Params,Vars,Emp_Sets,Settings,switch,Maps)
+    println("Build: equ : ", Dates.now()-_tb)
+
+    return model, Dict("Sets" => Sets, "Params" => Params,
+     "Switch" => switch, "Vars" => Vars, "Maps" => Maps, "Settings" => Settings, "ConsideredDuals" => considered_duals)
+end
+
+# The investment build up to the equations: data, variables, settings, bounds, scenario data and
+# the input checks. Returns the time of its last step, from which the equations are timed.
+function _build_inputs(switch::Switch)
     if !isdir(switch.resultdir[])
         mkdir(switch.resultdir[])
     end
@@ -132,15 +148,7 @@ function genesysmod_build_model(switch::Switch)
     genesysmod_errorcheck(Sets, Params, switch)
     println("Build: errorcheck : ", Dates.now()-_tb); _tb = Dates.now()
 
-    #
-    # ####### Including Equations #############
-    #
-
-    considered_duals = genesysmod_equ(model,Sets,Params,Vars,Emp_Sets,Settings,switch,Maps)
-    println("Build: equ : ", Dates.now()-_tb)
-
-    return model, Dict("Sets" => Sets, "Params" => Params,
-     "Switch" => switch, "Vars" => Vars, "Maps" => Maps, "Settings" => Settings, "ConsideredDuals" => considered_duals)
+    return model, Sets, Params, Emp_Sets, Maps, Vars, Settings, _tb
 end
 
 """
