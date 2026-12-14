@@ -87,7 +87,7 @@ function add_operating_costs!(ctx::ModelContext, d, cs)
 
     fixcost_active = (Params.FixedCost[r,t,y] > 0) & (CanBuildTechnology[y,t,r] > 0)
     if fixcost_active
-      @constraint(model, sum(Vars.NewCapacity[yy,t,r]*Params.FixedCost[r,t,yy] for yy ∈ 𝓨 if (y-yy < Params.OperationalLife[t]) && (y-yy >= 0)) + Params.ResidualCapacity[r,t,y]*Params.FixedCost[r,t,y] == Vars.AnnualFixedOperatingCost[y,t,r], base_name="OC2_OperatingCostsFixedAnnual|$(y)|$(t)|$(r)")
+      @constraint(model, sum(Vars.NewCapacity[yy,t,r]*Params.FixedCost[r,t,yy] for yy ∈ d.TechVintages[(y,t)]) + Params.ResidualCapacity[r,t,y]*Params.FixedCost[r,t,y] == Vars.AnnualFixedOperatingCost[y,t,r], base_name="OC2_OperatingCostsFixedAnnual|$(y)|$(t)|$(r)")
     else
       JuMP.fix(Vars.AnnualFixedOperatingCost[y,t,r],0; force=true)
     end

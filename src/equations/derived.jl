@@ -111,10 +111,16 @@ function compute_derived(ctx::ModelContext)
   TechAvailable = JuMP.Containers.DenseAxisArray(
     Bool[Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0 &&
          Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0 for r ∈ 𝓡, t ∈ 𝓣, y ∈ 𝓨], 𝓡, 𝓣, 𝓨)
+  # TechVintages[(y,t)]: the years whose new capacity of t still operates in y (y - yy < OperationalLife)
+  TechVintages = Dict((y,t) => [yy for yy ∈ 𝓨 if (y - yy < Params.OperationalLife[t]) && (y-yy >= 0)]
+    for y ∈ 𝓨 for t ∈ 𝓣)
+  # StorageVintages[(s,y)]: the same for storages, whose life is inclusive (OperationalLifeStorage >= y - yy)
+  StorageVintages = Dict((s,y) => [yy for yy ∈ 𝓨 if (Params.OperationalLifeStorage[s] >= y-yy && y-yy >= 0)]
+    for s ∈ 𝓢 for y ∈ 𝓨)
 
   return (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
     fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel,
-    TechAvailable)
+    TechAvailable, TechVintages, StorageVintages)
 end
 
 """

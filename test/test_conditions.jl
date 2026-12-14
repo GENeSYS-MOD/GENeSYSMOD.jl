@@ -40,6 +40,7 @@ mismatches(a, b, sets...) = [idx for idx in Iterators.product(sets...) if !same(
     @testset "the test data exercise both outcomes" begin
         @test 0 < count(d.TechAvailable.data) < length(d.TechAvailable.data)
         @test 0 < count(cs.CapAllowed.data) < length(cs.CapAllowed.data)
+        @test any(isempty, values(d.TechVintages)) || any(v -> length(v) < length(𝓨), values(d.TechVintages))
     end
 
     @testset "technology available" begin
@@ -51,7 +52,7 @@ mismatches(a, b, sets...) = [idx for idx in Iterators.product(sets...) if !same(
         # CA4
         @test isempty(mismatches(
             (r,t,l,y) -> (sum(CF[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || CF[r,t,l,s.StartYear] > 0) && TTMPAUL[r,t] > 0 && AF[r,t,y] > 0 && TAMC[r,t,y] > 0,
-            (r,t,l,y) -> (sum(CF[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || CF[r,t,l,s.StartYear] > 0) && d.TechAvailable[r,t,y],
+            (r,t,l,y) -> (sum(CF[r,t,l,yy] for yy ∈ d.TechVintages[(y,t)]) > 0 || CF[r,t,l,s.StartYear] > 0) && d.TechAvailable[r,t,y],
             𝓡, 𝓣, 𝓛, 𝓨))
         # CA3b
         @test isempty(mismatches((y,t,r,l) -> (CF[r,t,l,y] > 0) && (AF[r,t,y] > 0) && (TAMC[r,t,y] > 0) && (TTMPAUL[r,t] > 0),
@@ -97,4 +98,15 @@ mismatches(a, b, sets...) = [idx for idx in Iterators.product(sets...) if !same(
             (y,t,r) -> cs.CanBuildTechnology[y,t,r] == 1, 𝓨, 𝓣, 𝓡))
     end
 
+    @testset "vintages" begin
+        OL, OLS = Params.OperationalLife, Params.OperationalLifeStorage
+        @test isempty(mismatches((y,t) -> [yy for yy ∈ 𝓨 if (y - yy < OL[t]) && (y-yy>= 0)], (y,t) -> d.TechVintages[(y,t)], 𝓨, 𝓣))  # CA1
+        @test isempty(mismatches((y,t) -> [yy for yy ∈ 𝓨 if y-yy < OL[t] && y-yy >= 0], (y,t) -> d.TechVintages[(y,t)], 𝓨, 𝓣))     # CA4
+        @test isempty(mismatches((y,t) -> [yy for yy ∈ 𝓨 if (y-yy < OL[t]) && (y-yy >= 0)], (y,t) -> d.TechVintages[(y,t)], 𝓨, 𝓣)) # OC2
+        @test isempty(mismatches((s_,y) -> [yy for yy ∈ 𝓨 if (OLS[s_] >= y-yy && y-yy >= 0)], (s_,y) -> d.StorageVintages[(s_,y)], 𝓢, 𝓨))
+        # the vintage sums of the blocks, in their own order
+        r, t = first(𝓡), first(𝓣)
+        @test all(sum(Params.FixedCost[r,t,yy] for yy ∈ 𝓨 if (y-yy < OL[t]) && (y-yy >= 0); init=0.0) ===
+                  sum(Params.FixedCost[r,t,yy] for yy ∈ d.TechVintages[(y,t)]; init=0.0) for y ∈ 𝓨)
+    end
 end

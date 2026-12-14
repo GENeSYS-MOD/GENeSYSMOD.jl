@@ -89,7 +89,7 @@ function add_storage!(ctx::ModelContext, d, cs)
         end end
       end
     end
-    add_storage_capacity_links!(Switch.switch_dispatch, ctx, s, i, charge_tm)
+    add_storage_capacity_links!(Switch.switch_dispatch, ctx, s, i, d)
   end end
   print("Cstr: Storage 1 : ",Dates.now()-start,"\n")
 
@@ -100,10 +100,11 @@ end
 S1_jl, S7a, S7b, S8, S9: storage capacity from its vintages, the energy-to-power ratio band and the data's duration limits of storage `s` in model year `i`, investment runs only (`NoDispatch`); dispatch runs fix the storage capacities instead.
 """
 add_storage_capacity_links!(::AbstractDispatchType, ::ModelContext, _, _, _) = nothing
-function add_storage_capacity_links!(::NoDispatch, ctx::ModelContext, s, i, charge_tm)
+function add_storage_capacity_links!(::NoDispatch, ctx::ModelContext, s, i, d)
   @unpack_model ctx
+  charge_tm = d.charge_tm
         for r ∈ 𝓡
-            @constraint(model, Vars.TotalStorageCapacityAnnual[s,𝓨[i],r] == (sum(Vars.NewStorageCapacity[s,yy,r] for yy ∈ 𝓨 if (Params.OperationalLifeStorage[s] >= 𝓨[i]-yy && 𝓨[i]-yy >= 0)) + Params.ResidualStorageCapacity[r,s,𝓨[i]]),
+            @constraint(model, Vars.TotalStorageCapacityAnnual[s,𝓨[i],r] == (sum(Vars.NewStorageCapacity[s,yy,r] for yy ∈ d.StorageVintages[(s,𝓨[i])]) + Params.ResidualStorageCapacity[r,s,𝓨[i]]),
             base_name="S1_jl_TotalStorageCapacityAnnual|$(s)|$(𝓨[i])|$(r)")
             @constraint(model, Vars.TotalStorageCapacityAnnual[s,𝓨[i],r] <= sum(Vars.TotalCapacityAnnual[𝓨[i],t,r] * Params.StorageE2PRatio[s]* 0.0036 * Switch.E2P_ratio_deviation_factor for (t,m) ∈ charge_tm[s] if Params.TechnologyToStorage[t,s,m,𝓨[i]]!=0),
             base_name="S7a_Add_E2PRatio_up|$(s)|$(𝓨[i])|$(r)")
@@ -112,8 +113,7 @@ function add_storage_capacity_links!(::NoDispatch, ctx::ModelContext, s, i, char
             # S8/S9: minimum / maximum duration (hours of charging capacity) where the data sets
             # one. The storage capacity is spelled out as in S1_jl.
             if Params.StorageMinDuration[r,s] > 0 || Params.StorageMaxDuration[r,s] < 999999
-                storage_cap = sum(Vars.NewStorageCapacity[s,yy,r] for yy ∈ 𝓨
-                                  if (Params.OperationalLifeStorage[s] >= 𝓨[i]-yy && 𝓨[i]-yy >= 0); init=0) +
+                storage_cap = sum(Vars.NewStorageCapacity[s,yy,r] for yy ∈ d.StorageVintages[(s,𝓨[i])]; init=0) +
                               Params.ResidualStorageCapacity[r,s,𝓨[i]]
                 charge_cap = sum(Vars.TotalCapacityAnnual[𝓨[i],t,r] for (t,m) ∈ charge_tm[s]
                                  if Params.TechnologyToStorage[t,s,m,𝓨[i]] != 0; init=0)
