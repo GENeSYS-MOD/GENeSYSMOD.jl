@@ -105,8 +105,16 @@ function compute_derived(ctx::ModelContext)
 
   print("IgnoreFuel : ",Dates.now()-start,"\n")
 
+  # Conditions that several blocks test, computed once (test/test_conditions.jl compares each with
+  # the expression it replaces, at every index).
+  # TechAvailable[r,t,y]: the technology may run and be built at all.
+  TechAvailable = JuMP.Containers.DenseAxisArray(
+    Bool[Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0 &&
+         Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0 for r ∈ 𝓡, t ∈ 𝓣, y ∈ 𝓨], 𝓡, 𝓣, 𝓨)
+
   return (; LoopSetOutput, LoopSetInput, SumCapacityFactor, StorageDummies_techs, techs_by_sector, pairs_by_fuel,
-    fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel)
+    fuel_rr_by_r1, charge_tm, discharge_tm, CanFuelBeUsedOrDemanded, CanFuelBeProduced, TagTimeIndependentFuel,
+    TechAvailable)
 end
 
 """
@@ -126,6 +134,12 @@ function capacity_state(ctx::ModelContext, d)
   cap_ub       = JuMP.Containers.DenseAxisArray(
       Float64[cap_has_ub[y,t,r] ? JuMP.upper_bound(Vars.TotalCapacityAnnual[y,t,r]) : 0.0 for y ∈ 𝓨, t ∈ 𝓣, r ∈ 𝓡], 𝓨, 𝓣, 𝓡)
 
+  # CapAllowed[y,t,r]: the snapshot leaves room for capacity (an upper bound above 0, no bound and
+  # no fix, or a fix above 0)
+  CapAllowed = JuMP.Containers.DenseAxisArray(
+    Bool[(cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0) || (!cap_has_ub[y,t,r] && !cap_is_fixed[y,t,r]) ||
+         (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0) for y ∈ 𝓨, t ∈ 𝓣, r ∈ 𝓡], 𝓨, 𝓣, 𝓡)
+
   CanBuildTechnology = JuMP.Containers.DenseAxisArray(zeros(length(𝓨), length(𝓣), length(𝓡)), 𝓨, 𝓣, 𝓡)
   for y ∈ 𝓨 for t ∈ 𝓣 for r ∈ 𝓡
     temp=  (Params.TotalAnnualMaxCapacity[r,t,y] *
@@ -133,9 +147,9 @@ function capacity_state(ctx::ModelContext, d)
     Params.AvailabilityFactor[r,t,y] *
     Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] *
     Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y])
-    if (temp > 0) && ((!cap_is_fixed[y,t,r] && !cap_has_ub[y,t,r]) || (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0) || (cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0))
+    if (temp > 0) && CapAllowed[y,t,r]
       CanBuildTechnology[y,t,r] = 1
     end
   end end end
-  return (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CanBuildTechnology)
+  return (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub, CapAllowed, CanBuildTechnology)
 end

@@ -1,0 +1,100 @@
+# The precomputed conditions of the constraint blocks (src/equations/derived.jl) against the
+# expressions they replaced, copied here as they were written in each block, for every index of
+# the test data. The state is taken where genesysmod_equ takes it: the
+# capacity snapshot right after CA1/CA2.
+
+using Test
+using GENeSYSMOD
+using JuMP
+using Ipopt
+const G = GENeSYSMOD
+
+# a and b give the same value, or both throw the same kind of exception
+function same(a, b)
+    ra = try (:ok, a()) catch e; (:err, typeof(e)) end
+    rb = try (:ok, b()) catch e; (:err, typeof(e)) end
+    return isequal(ra, rb)
+end
+
+# every combination of the given collections for which the two functions disagree
+mismatches(a, b, sets...) = [idx for idx in Iterators.product(sets...) if !same(() -> a(idx...), () -> b(idx...))]
+
+@testset "precomputed conditions" begin
+    s = Switch(; elmod_daystep=80, elmod_hourstep=4, DNLPsolver=Ipopt.Optimizer, threads=0,
+        inputdir=joinpath(pkgdir(GENeSYSMOD), "test", "TestData", "Inputs"), resultdir=mktempdir(),
+        data_file="RegularParameters_testdata", hourly_data_file="Timeseries_testdata", model_region="europe",
+        switch_infeasibility_tech=NoInfeasibilityTechs(), switch_base_year_bounds=0, switch_peaking_capacity=0,
+        elmod_starthour=0)
+    model, Sets, Params, Emp_Sets, Maps, Vars, Settings, _ = G._build_inputs(s)
+    ctx = G.ModelContext(model, Sets, Params, Vars, Emp_Sets, Settings, s, Maps, 0, nothing, nothing,
+        G.model_options(s), String[])
+    # the steps of genesysmod_equ up to the capacity snapshot
+    G.add_objective!(ctx)
+    d = G.compute_derived(ctx)
+    G.add_capacity_accumulation!(ctx, d)
+    cs = G.capacity_state(ctx, d)
+    (; cap_is_fixed, cap_fix_val, cap_has_ub, cap_ub) = cs
+    𝓡, 𝓣, 𝓨, 𝓕, 𝓛, 𝓢, 𝓜𝓽 = Sets.Region_full, Sets.Technology, Sets.Year, Sets.Fuel, Sets.Timeslice, Sets.Storage, Sets.ModalType
+    Tags = Params.Tags
+
+    @testset "the test data exercise both outcomes" begin
+        @test 0 < count(d.TechAvailable.data) < length(d.TechAvailable.data)
+        @test 0 < count(cs.CapAllowed.data) < length(cs.CapAllowed.data)
+    end
+
+    @testset "technology available" begin
+        AF, TAMC, TTMPAUL, CF = Params.AvailabilityFactor, Params.TotalAnnualMaxCapacity,
+            Params.TotalTechnologyModelPeriodActivityUpperLimit, Params.CapacityFactor
+        # CA3a
+        @test isempty(mismatches((r,t,l,y) -> CF[r,t,l,y] > 0 && AF[r,t,y] > 0 && TAMC[r,t,y] > 0 && TTMPAUL[r,t] > 0,
+            (r,t,l,y) -> CF[r,t,l,y] > 0 && d.TechAvailable[r,t,y], 𝓡, 𝓣, 𝓛, 𝓨))
+        # CA4
+        @test isempty(mismatches(
+            (r,t,l,y) -> (sum(CF[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || CF[r,t,l,s.StartYear] > 0) && TTMPAUL[r,t] > 0 && AF[r,t,y] > 0 && TAMC[r,t,y] > 0,
+            (r,t,l,y) -> (sum(CF[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || CF[r,t,l,s.StartYear] > 0) && d.TechAvailable[r,t,y],
+            𝓡, 𝓣, 𝓛, 𝓨))
+        # CA3b
+        @test isempty(mismatches((y,t,r,l) -> (CF[r,t,l,y] > 0) && (AF[r,t,y] > 0) && (TAMC[r,t,y] > 0) && (TTMPAUL[r,t] > 0),
+            (y,t,r,l) -> (CF[r,t,l,y] > 0) && d.TechAvailable[r,t,y], 𝓨, 𝓣, 𝓡, 𝓛))
+        # ACC2 / ACC3 (with the capacity snapshot)
+        for (ratio, pairs) in ((Params.OutputActivityRatio, Maps.Set_Tech_FuelOut), (Params.InputActivityRatio, Maps.Set_Tech_FuelIn))
+            orig(y, tf, r) = (t = tf[1]; f = tf[2];
+                sum(ratio[r,t,f,m,y] for m ∈ Sets.Mode_of_operation) > 0 && AF[r,t,y] > 0 && TAMC[r,t,y] > 0 && TTMPAUL[r,t] > 0 &&
+                ((cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0) || (!cap_has_ub[y,t,r] && !cap_is_fixed[y,t,r]) || (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0)))
+            new(y, tf, r) = (t = tf[1]; f = tf[2];
+                sum(ratio[r,t,f,m,y] for m ∈ Sets.Mode_of_operation) > 0 && d.TechAvailable[r,t,y] && cs.CapAllowed[y,t,r])
+            @test isempty(mismatches(orig, new, 𝓨, collect(pairs), 𝓡))
+        end
+        # ramping R1 (with its precedence), R2/R3, RC1/RC2
+        RU, RD, PCC, Disp = Params.RampingUpFactor, Params.RampingDownFactor, Params.ProductionChangeCost, Tags.TagDispatchableTechnology
+        @test isempty(mismatches(
+            (y,t,r) -> Disp[t]==1 && (RU[t,y] != 0 || RD[t,y] != 0 && AF[r,t,y] > 0 && TAMC[r,t,y] > 0 && TTMPAUL[r,t] > 0),
+            (y,t,r) -> Disp[t]==1 && (RU[t,y] != 0 || RD[t,y] != 0 && d.TechAvailable[r,t,y]), 𝓨, 𝓣, 𝓡))
+        for X in (RU, RD, PCC)
+            @test isempty(mismatches(
+                (y,t,r) -> Disp[t]==1 && X[t,y] != 0 && AF[r,t,y] > 0 && TAMC[r,t,y] > 0 && TTMPAUL[r,t] > 0,
+                (y,t,r) -> Disp[t]==1 && X[t,y] != 0 && d.TechAvailable[r,t,y], 𝓨, 𝓣, 𝓡))
+        end
+        # PC4 (without its start-year term, which is unchanged)
+        @test isempty(mismatches(
+            (y,t,r) -> Tags.TagTechnologyToSector[t,"Power"]==1 && AF[r,t,y]<=1 && Disp[t]==1 && AF[r,t,y] > 0 &&
+                TAMC[r,t,y] > 0 && TTMPAUL[r,t] > 0 && ((cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0) ||
+                (!cap_has_ub[y,t,r] && !cap_is_fixed[y,t,r]) || (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0)),
+            (y,t,r) -> Tags.TagTechnologyToSector[t,"Power"]==1 && AF[r,t,y]<=1 && Disp[t]==1 && d.TechAvailable[r,t,y] &&
+                cs.CapAllowed[y,t,r], 𝓨, 𝓣, 𝓡))
+    end
+
+    @testset "capacity allowed by the snapshot" begin
+        # CA5 / ACC2 / ACC3 / PC4 form
+        @test isempty(mismatches(
+            (y,t,r) -> (cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0) || (!cap_has_ub[y,t,r] && !cap_is_fixed[y,t,r]) || (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0),
+            (y,t,r) -> cs.CapAllowed[y,t,r], 𝓨, 𝓣, 𝓡))
+        # CanBuildTechnology form
+        @test isempty(mismatches(
+            (y,t,r) -> (Params.TotalAnnualMaxCapacity[r,t,y] * d.SumCapacityFactor[r,t,y] * Params.AvailabilityFactor[r,t,y] *
+                Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] * Params.TotalTechnologyAnnualActivityUpperLimit[r,t,y] > 0) &&
+                ((!cap_is_fixed[y,t,r] && !cap_has_ub[y,t,r]) || (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0) || (cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0)),
+            (y,t,r) -> cs.CanBuildTechnology[y,t,r] == 1, 𝓨, 𝓣, 𝓡))
+    end
+
+end

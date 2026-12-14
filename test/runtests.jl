@@ -29,6 +29,7 @@ end
     @testset verbose=true "Unit tests" begin
         include("test_options.jl")
         include("test_switch.jl")
+        include("test_conditions.jl")
         include("test_input.jl")
     end
     @testset "Investment Run" begin

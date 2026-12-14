@@ -100,12 +100,12 @@ CA3a + CA4: activity linked to the capacity factors of the vintage years (`Inter
 function add_activity_capacity_link!(::IntertemporalActivity, ctx::ModelContext, d, cs)
   @unpack_model ctx
     for r ∈ 𝓡 for l ∈ 𝓛 for t ∈ 𝓣 for y ∈ 𝓨
-      if Params.CapacityFactor[r,t,l,y] > 0 && Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0 && Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0
+      if Params.CapacityFactor[r,t,l,y] > 0 && d.TechAvailable[r,t,y]
         @constraint(model,
         sum(Vars.RateOfActivity[y,l,t,m,r] for m ∈ Maps.Tech_MO[t]) == Vars.TotalActivityPerYear[r,l,t,y] - Vars.DispatchDummy[r,l,t,y]*Params.Tags.TagDispatchableTechnology[t]- Vars.CurtailedCapacity[r,l,t,y]*Params.CapacityToActivityUnit[t],
         base_name="CA3a_RateOfTotalActivity_Intertemporal|$(r)|$(l)|$(t)|$(y)")
       end
-      if (sum(Params.CapacityFactor[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || Params.CapacityFactor[r,t,l,Switch.StartYear] > 0) && Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0 && Params.AvailabilityFactor[r,t,y] > 0 && Params.TotalAnnualMaxCapacity[r,t,y] > 0
+      if (sum(Params.CapacityFactor[r,t,l,yy] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0) > 0 || Params.CapacityFactor[r,t,l,Switch.StartYear] > 0) && d.TechAvailable[r,t,y]
         @constraint(model,
         Vars.TotalActivityPerYear[r,l,t,y] == sum(Vars.NewCapacity[yy,t,r] * Params.CapacityFactor[r,t,l,yy] * Params.CapacityToActivityUnit[t] for yy ∈ 𝓨 if y-yy < Params.OperationalLife[t] && y-yy >= 0)+(Params.ResidualCapacity[r,t,y]*Params.CapacityFactor[r,t,l,Switch.StartYear] * Params.CapacityToActivityUnit[t]),
         base_name="CA4_TotalActivityPerYear_Intertemporal|$(r)|$(l)|$(t)|$(y)")
@@ -120,10 +120,7 @@ CA3b: activity limited by this year's capacity and capacity factor (`PerTimeslic
 function add_activity_capacity_link!(::PerTimesliceActivity, ctx::ModelContext, d, cs)
   @unpack_model ctx
     for y ∈ 𝓨, t ∈ 𝓣, r ∈ 𝓡, l ∈ 𝓛
-      if (Params.CapacityFactor[r,t,l,y] > 0) &&
-        (Params.AvailabilityFactor[r,t,y] > 0) &&
-        (Params.TotalAnnualMaxCapacity[r,t,y] > 0) &&
-        (Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0)
+      if (Params.CapacityFactor[r,t,l,y] > 0) && d.TechAvailable[r,t,y]
           @constraint(model,
           sum(Vars.RateOfActivity[y,l,t,m,r] for m ∈ Maps.Tech_MO[t]) == Vars.TotalCapacityAnnual[y,t,r] * Params.CapacityFactor[r,t,l,y] * Params.CapacityToActivityUnit[t] - Vars.DispatchDummy[r,l,t,y] * Params.Tags.TagDispatchableTechnology[t] - Vars.CurtailedCapacity[r,l,t,y] * Params.CapacityToActivityUnit[t],
           base_name="CA3b_RateOfTotalActivity|$(r)|$(l)|$(t)|$(y)")
@@ -146,9 +143,7 @@ function add_capacity_adequacy!(ctx::ModelContext, d, cs)
     if (Params.AvailabilityFactor[r,t,y] < 1) &&
       (Params.TotalAnnualMaxCapacity[r,t,y] > 0) &&
       (Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0) &&
-      ((cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0) ||
-      (!cap_has_ub[y,t,r] && !cap_is_fixed[y,t,r]) ||
-      (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0))
+      cs.CapAllowed[y,t,r]
       @constraint(model, sum(sum(Vars.RateOfActivity[y,l,t,m,r]  for m ∈ Maps.Tech_MO[t]) * Params.YearSplit[l,y] for l ∈ 𝓛) <= sum(Vars.TotalCapacityAnnual[y,t,r]*Params.CapacityFactor[r,t,l,y]*Params.YearSplit[l,y]*Params.AvailabilityFactor[r,t,y]*Params.CapacityToActivityUnit[t] for l ∈ 𝓛), base_name="CA5_CapacityAdequacy|$(y)|$(t)|$(r)")
     end
   end end end

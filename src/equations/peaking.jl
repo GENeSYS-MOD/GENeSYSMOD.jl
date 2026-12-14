@@ -62,11 +62,8 @@ function add_peaking!(pk::Peaking, ctx::ModelContext, d, cs)
       if pk.minrun
         for t ∈ 𝓣
           if (Params.Tags.TagTechnologyToSector[t,"Power"]==1 && Params.AvailabilityFactor[r,t,y]<=1 &&
-            Params.Tags.TagDispatchableTechnology[t]==1 && Params.AvailabilityFactor[r,t,y] > 0 &&
-            Params.TotalAnnualMaxCapacity[r,t,y] > 0 && Params.TotalTechnologyModelPeriodActivityUpperLimit[r,t] > 0 &&
-            ((cap_has_ub[y,t,r] && cap_ub[y,t,r] > 0) ||
-            (!cap_has_ub[y,t,r] && !cap_is_fixed[y,t,r]) ||
-            (cap_is_fixed[y,t,r] && cap_fix_val[y,t,r] > 0)) &&
+            Params.Tags.TagDispatchableTechnology[t]==1 && d.TechAvailable[r,t,y] &&
+            cs.CapAllowed[y,t,r] &&
             y >= Switch.set_peaking_startyear)
             @constraint(model,
             sum(sum(Vars.RateOfActivity[y,l,t,m,r] for m ∈ Maps.Tech_MO[t])*Params.YearSplit[l,y] for l ∈ 𝓛 ) >=
