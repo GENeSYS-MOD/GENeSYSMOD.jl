@@ -35,6 +35,9 @@ end
     @testset "Investment Run" begin
         @track "Investment Run" include("test.jl")
     end
+    @testset "Direct mode" begin
+        @track "Direct mode" include("test_direct_mode.jl")
+    end
     @testset verbose=true "Fetch Input Data" begin
         @track "Fetch Input Data" include("test_fetchdata.jl")
     end

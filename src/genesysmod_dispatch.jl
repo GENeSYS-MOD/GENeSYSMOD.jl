@@ -138,6 +138,8 @@ end
 """
 Run the simple dispatch model. A previous run is necessary to allow to read in investment
 decisions. For information about the switches, refer to the datastructure documentation.
+`direct_mode = true` builds the model straight into `solver` to reduce memory (not for
+`PowerSectorDispatch`); see "Reducing memory: direct mode" in the manual.
 With `switch_dispatch = PowerSectorDispatch()` the power sector dispatch of all regions is run
 instead (see `genesysmod_power_dispatch`); it only uses the data, result and solver keywords.
 """

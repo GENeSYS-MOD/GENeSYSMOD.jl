@@ -67,6 +67,12 @@ It reads scenario data (Excel or CSV, from GENeSYS_MOD.data), builds a large LP,
   written to an `output_switches` table/CSV, and every run writes
   `switches_<region>_<pathway>_<scenario>_<extr_str>.toml` (`write_switches`, `src/switch.jl`).
   `read_switches` reads any of them back into a `Switch`; `genesysmod(switch; solver)` runs it.
+- **Direct mode** (`direct_mode = true` on `genesysmod` / `genesysmod_dispatch`, `optimizer` on the
+  build functions): the model is built straight into the solver with `direct_model`, which saves
+  the Julia copy of the model (about 1.5–2 GiB at nthhour 488). Off by default; tests and the parity
+  suite use the default mode. The results read the EB2/EB3 duals from rows kept at build time
+  (`keep_row!`, `row_by_name` in `genesysmod_results_raw.jl`), never by scanning constraint names:
+  in direct mode every name read is a call into the solver.
 - **Switch construction:** `Switch(; ...)` (defaults in `SWITCH_DEFAULTS`, equal to those of
   `genesysmod`; a test checks it). The entry points build their Switch with it; model options
   can be given as types (`OPTION_KEYWORDS`, `legacy_switches`), `model_options` derives them.

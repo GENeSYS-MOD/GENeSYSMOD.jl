@@ -171,6 +171,9 @@ end
 """
 Run the whole model. It runs the whole process from input data reading to
 result processing. For information about the switches, refer to the datastructure documentation.
+
+`direct_mode = true` builds the model straight into `solver` to reduce the memory the run needs
+(no second copy of the model during the solve); see "Reducing memory: direct mode" in the manual.
 """
 function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=2018,
     model_region="minimal", data_base_region="DE",

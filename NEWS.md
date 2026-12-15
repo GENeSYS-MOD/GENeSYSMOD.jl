@@ -2,6 +2,14 @@ Release Notes
 =============
 
 ## Unreleased
+- **Direct mode, to reduce memory.** `genesysmod`, `genesysmod_dispatch` and their Switch methods
+  take `direct_mode = false`; with `true` the model is built straight into the solver (JuMP's
+  `direct_model`) and no Julia copy of it is kept next to the solver's during the solve. On the
+  Europe NECP model at `elmod_nthhour = 488` this saved about 1.5 GiB of peak memory with CPLEX
+  and 2.1 GiB with HiGHS, and the 18–28 s copy into the solver. The build functions take the
+  solver as `optimizer`. The power sector dispatch keeps the default mode. The results now find
+  the EB2/EB3 balances whose duals they read from references kept when the rows are built,
+  instead of reading the name of every constraint of the model.
 - **Switches as a value, model options as types, switch files.** `Switch(; ...)` builds the
   switches of a run from the keywords of `genesysmod`, with the same defaults, and
   `Switch(s; ...)` copies one with changes. The model options can be given as types instead of

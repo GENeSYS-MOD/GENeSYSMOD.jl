@@ -102,6 +102,27 @@ scenario="inv_run")`). `write_switches(path, s)` saves a Switch. The NLP solver 
 these files. A dispatch run takes a Switch too: `genesysmod_dispatch(s; solver, dispatch_week)`,
 with the dispatch type in `switch_dispatch`.
 
+### Reducing memory: direct mode
+
+By default JuMP keeps its own copy of the model while it is built and copies it into the solver
+at the start of the solve; both copies then stay in memory until the run ends. With
+`direct_mode = true` the model is built straight into the solver (JuMP's `direct_model`), so the
+Julia copy never exists:
+
+```julia
+model, case = genesysmod(s; solver=CPLEX.Optimizer, direct_mode=true)
+# or genesysmod(; ..., solver=CPLEX.Optimizer, direct_mode=true), and genesysmod_dispatch alike
+```
+
+On the Europe NECP model at `elmod_nthhour = 488` (3.4 million rows) this saved about 1.5 GiB of
+peak memory with CPLEX (6.4 → 4.9 GiB once the model is loaded, 9.2 → 7.7 GiB during the
+barrier) and 2.1 GiB with HiGHS, plus the copy itself (18 s with CPLEX, 28 s with HiGHS). The copy grows with the number of
+timeslices, so the saving is larger at finer time resolution. The model is the same, and so are
+the results. The price: the solver has to be given when the build starts, and every question about
+the model (names, bounds) becomes a call into the solver. The power sector dispatch ignores the
+option. `genesysmod_build_model(s; optimizer=CPLEX.Optimizer)` builds a model in direct mode
+without solving it.
+
 
 ## Using the published dataset
 
