@@ -522,43 +522,22 @@ function read_investments(Sets, Switch, s_rawresults::TXTResult)
     return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
 end
 
-function read_investments(Sets, Switch, s_rawresults::TXTandCSV)
-    try
-        tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, TXTResult(s_rawresults.filename))
-        return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-    catch
-        try
-            tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, CSVResult())
-            return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
+# TXTandCSV: the investment run wrote both formats. The TXT file is read if it is there, the CSV
+# files otherwise. Read errors are not caught: a broken file is reported, not replaced silently.
+function _txt_or_csv(Switch, s_rawresults::TXTandCSV)
+    txt = joinpath(Switch.resultdir[], s_rawresults.filename * "_" * Switch.extr_str_results * ".txt")
+    return isfile(txt) ? TXTResult(s_rawresults.filename) : CSVResult()
 end
 
-function read_investments(Sets, Switch, region_full, s_rawresults::TXTandCSV)
-    try
-        tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, region_full, TXTResult(s_rawresults.filename))
-        return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-    catch
-        try
-            tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, region_full, CSVResult())
-            return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
+_no_raw_results(s_rawresults) = error("The dispatch reads the raw results of the investment run: " *
+    "switch_raw_results must be the CSVResult(), TXTResult(...) or TXTandCSV(...) of that run, not $(s_rawresults).")
 
-function read_investments(Sets, Switch, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
-
-function read_investments(Sets, Switch, region_full, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
+read_investments(Sets, Switch, s_rawresults::TXTandCSV) =
+    read_investments(Sets, Switch, _txt_or_csv(Switch, s_rawresults))
+read_investments(Sets, Switch, region_full, s_rawresults::TXTandCSV) =
+    read_investments(Sets, Switch, region_full, _txt_or_csv(Switch, s_rawresults))
+read_investments(Sets, Switch, s_rawresults) = _no_raw_results(s_rawresults)
+read_investments(Sets, Switch, region_full, s_rawresults) = _no_raw_results(s_rawresults)
 
 function read_emissions(Sets, Switch, region_full, s_rawresults::CSVResult)
     in_data=CSV.read(joinpath(Switch.resultdir[], "AnnualEmissions_" * Switch.model_region * "_" * Switch.emissionPathway * "_" * Switch.emissionScenario * "_" *Switch.extr_str_results * ".csv"), DataFrame)
@@ -582,43 +561,12 @@ function read_emissions(Sets, Switch, s_rawresults::TXTResult)
     return tmp_AnnualEmissions
 end
 
-function read_emissions(Sets, Switch, s_rawresults::TXTandCSV)
-    try
-        tmp_AnnualEmissions = read_emission(Sets, Switch, TXTResult(s_rawresults.filename))
-        return tmp_AnnualEmissions
-    catch
-        try
-            tmp_AnnualEmissions = read_emissions(Sets, Switch, CSVResult())
-            return tmp_AnnualEmissions
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
-
-function read_emissions(Sets, Switch, region_full, s_rawresults::TXTandCSV)
-    try
-        tmp_AnnualEmissions = read_investments(Sets, Switch, region_full, TXTResult(s_rawresults.filename))
-        return tmp_AnnualEmissions
-    catch
-        try
-            tmp_AnnualEmissions = read_investments(Sets, Switch, region_full, CSVResult())
-            return tmp_AnnualEmissions
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
-
-function read_emissions(Sets, Switch, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
-
-function read_emissions(Sets, Switch, region_full, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
+read_emissions(Sets, Switch, s_rawresults::TXTandCSV) =
+    read_emissions(Sets, Switch, _txt_or_csv(Switch, s_rawresults))
+read_emissions(Sets, Switch, region_full, s_rawresults::TXTandCSV) =
+    read_emissions(Sets, Switch, region_full, _txt_or_csv(Switch, s_rawresults))
+read_emissions(Sets, Switch, s_rawresults) = _no_raw_results(s_rawresults)
+read_emissions(Sets, Switch, region_full, s_rawresults) = _no_raw_results(s_rawresults)
 
 function read_nettrade(Sets, Switch, region_full, s_rawresults::CSVResult)
     in_data=CSV.read(joinpath(Switch.resultdir[], "NetTradeAnnual_" * Switch.model_region * "_" * Switch.emissionPathway * "_" * Switch.emissionScenario * "_" *Switch.extr_str_results * ".csv"), DataFrame)
@@ -631,21 +579,6 @@ function read_nettrade(Sets, Switch, region_full, s_rawresults::TXTResult)
     return tmp_NetTradeAnnual
 end
 
-function read_nettrade(Sets, Switch, region_full, s_rawresults::TXTandCSV)
-    try
-        tmp_NetTradeAnnual = read_nettrade(Sets, Switch, region_full, TXTResult(s_rawresults.filename))
-        return tmp_NetTradeAnnual
-    catch
-        try
-            tmp_NetTradeAnnual = read_nettrade(Sets, Switch, region_full, CSVResult())
-            return tmp_NetTradeAnnual
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
-
-function read_nettrade(Sets, Switch, region_full, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
+read_nettrade(Sets, Switch, region_full, s_rawresults::TXTandCSV) =
+    read_nettrade(Sets, Switch, region_full, _txt_or_csv(Switch, s_rawresults))
+read_nettrade(Sets, Switch, region_full, s_rawresults) = _no_raw_results(s_rawresults)

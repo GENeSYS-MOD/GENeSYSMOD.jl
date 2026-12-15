@@ -21,6 +21,15 @@ Release Notes
   Every investment run now writes them (`ResourceCosts_*.csv`) together with the availability
   factors used in the run (`AvailabilityFactor_*.csv`), whatever `switch_raw_results` is; both
   also go to the database when `switch_results_db = 1`.
+- Fix: the TXT raw results kept only positive values, so a dispatch reading them got 0 for net
+  imports (`NetTradeAnnual`) and negative emissions. They now hold every non-zero value, like
+  the CSV results. TXT files written by earlier versions still lack the negative values: rerun
+  the investment model, or read its CSV results.
+- Fix: with `TXTandCSV`, the dispatch readers read the CSV files whatever happened (a misspelt
+  `read_emission`), and the OneNodeStorage and TwoNodes dispatches got the capacities in place
+  of the emissions. They now read the TXT file if it exists and the CSV files otherwise, and
+  read errors are reported instead of being caught. A dispatch with `NoRawResult()` stops with
+  an error naming the switch.
 
 ## v4.5.0
 Compatible with GENeSYS_MOD.data v1.2.x and GENeSYS_MOD.gms v4.1.x (the Man0EUvRE 2.0

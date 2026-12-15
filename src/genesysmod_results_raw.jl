@@ -49,22 +49,24 @@ function genesysmod_results_raw(model, VarPar, Params, Sets, Switch, extr_str, s
     open(joinpath(Switch.resultdir[], "$(s_rawresults.filename)_$(extr_str).txt"), "w") do file
         objective = objective_value(model)
         println(file, "Objective = $objective")
+        # every non-zero value is written, negative ones too (net trade, emissions), so a dispatch
+        # reads the same values from this file as from the CSV results; absent entries read as 0
         for v in all_variables(model)
             val = value(v)
-            if val > 0
+            if val != 0
                 str = string(v)
                 println(file, "$str = $val")
             end
         end
         for y ∈ axes(VarPar.ProductionByTechnology)[1], l ∈ axes(VarPar.ProductionByTechnology)[2], t ∈ axes(VarPar.ProductionByTechnology)[3], f ∈ axes(VarPar.ProductionByTechnology)[4], r ∈ axes(VarPar.ProductionByTechnology)[5]
             value = VarPar.ProductionByTechnology[y,l,t,f,r]
-            if value > 0
+            if value != 0
                 println(file, "ProductionByTechnology[$y,$l,$t,$f,$r] = $value")
             end
         end
         for y ∈ axes(Params.RateOfDemand)[1], l ∈ axes(Params.RateOfDemand)[2], f ∈ axes(Params.RateOfDemand)[3], r ∈ axes(Params.RateOfDemand)[4]
             value = Params.Demand[y,l,f,r] *  Params.YearSplit[l,y]
-            if value > 0
+            if value != 0
                 println(file, "RateOfDemand[$y,$l,$f,$r] = $value")
                 println(file, "Demand[$y,$l,$f,$r] = $(Params.Demand[y,l,f,r])")
             end

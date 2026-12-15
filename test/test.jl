@@ -32,3 +32,24 @@ solver_log=false
 );
 
 @test termination_status(model) == MOI.OPTIMAL
+
+# The dispatch runs read the investment results back from the raw result files. The TXT file must
+# give the same values as the CSV files, negative ones included (net imports, negative emissions).
+@testset "Raw results: TXT and CSV agree" begin
+    Sets, Switch = data["Sets"], data["Switch"]
+    rf = Sets.Region_full
+    txt, csv, both = TXTResult("result_test"), CSVResult(), TXTandCSV("result_test")
+    same(a, b) = axes(a) == axes(b) && a.data == b.data
+    nettrade = GENeSYSMOD.read_nettrade(Sets, Switch, rf, csv)
+    @test any(<(0), nettrade.data)  # so the checks below cover negative values
+    for s in (txt, both)
+        @test same(GENeSYSMOD.read_nettrade(Sets, Switch, rf, s), nettrade)
+        @test same(GENeSYSMOD.read_emissions(Sets, Switch, s), GENeSYSMOD.read_emissions(Sets, Switch, csv))
+        @test same(GENeSYSMOD.read_emissions(Sets, Switch, rf, s), GENeSYSMOD.read_emissions(Sets, Switch, rf, csv))
+        @test all(same.(GENeSYSMOD.read_investments(Sets, Switch, s), GENeSYSMOD.read_investments(Sets, Switch, csv)))
+        @test all(same.(GENeSYSMOD.read_investments(Sets, Switch, rf, s), GENeSYSMOD.read_investments(Sets, Switch, rf, csv)))
+    end
+    # without a TXT file, TXTandCSV reads the CSV files; without raw results, the readers say so
+    @test same(GENeSYSMOD.read_nettrade(Sets, Switch, rf, TXTandCSV("no_such_file")), nettrade)
+    @test_throws ErrorException GENeSYSMOD.read_emissions(Sets, Switch, NoRawResult())
+end
