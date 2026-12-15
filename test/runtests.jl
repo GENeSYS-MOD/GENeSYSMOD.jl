@@ -41,6 +41,9 @@ end
         @testset "Two Nodes Dispatch" begin
             @track "Two Nodes Dispatch" include("test_dispatch_twonodes.jl")
         end
+        @testset "Power Sector Dispatch" begin
+            @track "Power Sector Dispatch" include("test_dispatch_powersector.jl")
+        end
     end
 end
 

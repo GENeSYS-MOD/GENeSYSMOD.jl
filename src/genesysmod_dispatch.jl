@@ -17,6 +17,15 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
         switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1,dispatch_week=nothing,
         switch_errorcheck=2, switch_results_db=0, switch_endogenous_specifieddemandforecasting=1)
 
+    if switch_dispatch isa PowerSectorDispatch
+        return genesysmod_build_model_power_dispatch(switch_dispatch; year=year,
+            model_region=model_region, data_base_region=data_base_region, data_file=data_file,
+            hourly_data_file=hourly_data_file, emissionPathway=emissionPathway,
+            emissionScenario=emissionScenario, inputdir=inputdir, resultdir=resultdir,
+            switch_raw_results=switch_raw_results, extr_str_results=extr_str_results,
+            dispatch_week=dispatch_week)
+    end
+
     elmod_daystep = elmod_nthhour ÷ 24
     elmod_hourstep = elmod_nthhour % 24
     if elmod_daystep != 0 || elmod_hourstep != 1
@@ -137,7 +146,9 @@ end
 
 """
 Run the simple dispatch model. A previous run is necessary to allow to read in investment
-decisions. For information about the switches, refer to the datastructure documentation
+decisions. For information about the switches, refer to the datastructure documentation.
+With `switch_dispatch = PowerSectorDispatch()` the power sector dispatch of all regions is run
+instead (see `genesysmod_power_dispatch`); it only uses the data, result and solver keywords.
 """
 function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DNLPsolver, year=2018,
         model_region="minimal", data_base_region="DE", data_file="Data_Europe_openENTRANCE_technoFriendly_combined_v00_kl_21_03_2022_new",
@@ -151,7 +162,18 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
         switch_employment_calculation = 0, switch_endogenous_employment = 0, employment_data_file = "",
         elmod_dunkelflaute = 0, switch_raw_results = CSVResult(), switch_processed_results = 1, switch_LCOE_calc=0,
         switch_dispatch = OneNodeSimple("DE"), extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",
-        switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1, dispatch_week=nothing, solver_log=true, solver_attr=Dict())
+        switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1, dispatch_week=nothing, solver_log=true, solver_attr=Dict(),
+        switch_results_db=0)
+
+    if switch_dispatch isa PowerSectorDispatch
+        return genesysmod_power_dispatch(switch_dispatch; solver=solver, year=year,
+            model_region=model_region, data_base_region=data_base_region, data_file=data_file,
+            hourly_data_file=hourly_data_file, threads=threads, emissionPathway=emissionPathway,
+            emissionScenario=emissionScenario, inputdir=inputdir, resultdir=resultdir,
+            switch_raw_results=switch_raw_results, extr_str_results=extr_str_results,
+            extr_str_dispatch=extr_str_dispatch, dispatch_week=dispatch_week,
+            solver_log=solver_log, solver_attr=solver_attr, switch_results_db=switch_results_db)
+    end
 
     starttime= Dates.now()
 
@@ -180,7 +202,7 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
     switch_LCOE_calc=switch_LCOE_calc,
     switch_dispatch=switch_dispatch, switch_reserve = switch_reserve,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
-    switch_iis=switch_iis,dispatch_week=dispatch_week);
+    switch_iis=switch_iis,dispatch_week=dispatch_week, switch_results_db=switch_results_db);
     Sets = case["Sets"]
     Params = case["Params"]
     Vars = case["Vars"]
@@ -500,43 +522,22 @@ function read_investments(Sets, Switch, s_rawresults::TXTResult)
     return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
 end
 
-function read_investments(Sets, Switch, s_rawresults::TXTandCSV)
-    try
-        tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, TXTResult(s_rawresults.filename))
-        return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-    catch
-        try
-            tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, CSVResult())
-            return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
+# TXTandCSV: the investment run wrote both formats. The TXT file is read if it is there, the CSV
+# files otherwise. Read errors are not caught: a broken file is reported, not replaced silently.
+function _txt_or_csv(Switch, s_rawresults::TXTandCSV)
+    txt = joinpath(Switch.resultdir[], s_rawresults.filename * "_" * Switch.extr_str_results * ".txt")
+    return isfile(txt) ? TXTResult(s_rawresults.filename) : CSVResult()
 end
 
-function read_investments(Sets, Switch, region_full, s_rawresults::TXTandCSV)
-    try
-        tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, region_full, TXTResult(s_rawresults.filename))
-        return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-    catch
-        try
-            tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual = read_investments(Sets, Switch, region_full, CSVResult())
-            return tmp_TotalCapacityAnnual,tmp_TotalTradeCapacity,tmp_TotalStorageCapacityAnnual
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
+_no_raw_results(s_rawresults) = error("The dispatch reads the raw results of the investment run: " *
+    "switch_raw_results must be the CSVResult(), TXTResult(...) or TXTandCSV(...) of that run, not $(s_rawresults).")
 
-function read_investments(Sets, Switch, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
-
-function read_investments(Sets, Switch, region_full, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
+read_investments(Sets, Switch, s_rawresults::TXTandCSV) =
+    read_investments(Sets, Switch, _txt_or_csv(Switch, s_rawresults))
+read_investments(Sets, Switch, region_full, s_rawresults::TXTandCSV) =
+    read_investments(Sets, Switch, region_full, _txt_or_csv(Switch, s_rawresults))
+read_investments(Sets, Switch, s_rawresults) = _no_raw_results(s_rawresults)
+read_investments(Sets, Switch, region_full, s_rawresults) = _no_raw_results(s_rawresults)
 
 function read_emissions(Sets, Switch, region_full, s_rawresults::CSVResult)
     in_data=CSV.read(joinpath(Switch.resultdir[], "AnnualEmissions_" * Switch.model_region * "_" * Switch.emissionPathway * "_" * Switch.emissionScenario * "_" *Switch.extr_str_results * ".csv"), DataFrame)
@@ -560,43 +561,12 @@ function read_emissions(Sets, Switch, s_rawresults::TXTResult)
     return tmp_AnnualEmissions
 end
 
-function read_emissions(Sets, Switch, s_rawresults::TXTandCSV)
-    try
-        tmp_AnnualEmissions = read_emission(Sets, Switch, TXTResult(s_rawresults.filename))
-        return tmp_AnnualEmissions
-    catch
-        try
-            tmp_AnnualEmissions = read_emissions(Sets, Switch, CSVResult())
-            return tmp_AnnualEmissions
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
-
-function read_emissions(Sets, Switch, region_full, s_rawresults::TXTandCSV)
-    try
-        tmp_AnnualEmissions = read_investments(Sets, Switch, region_full, TXTResult(s_rawresults.filename))
-        return tmp_AnnualEmissions
-    catch
-        try
-            tmp_AnnualEmissions = read_investments(Sets, Switch, region_full, CSVResult())
-            return tmp_AnnualEmissions
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
-
-function read_emissions(Sets, Switch, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
-
-function read_emissions(Sets, Switch, region_full, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
+read_emissions(Sets, Switch, s_rawresults::TXTandCSV) =
+    read_emissions(Sets, Switch, _txt_or_csv(Switch, s_rawresults))
+read_emissions(Sets, Switch, region_full, s_rawresults::TXTandCSV) =
+    read_emissions(Sets, Switch, region_full, _txt_or_csv(Switch, s_rawresults))
+read_emissions(Sets, Switch, s_rawresults) = _no_raw_results(s_rawresults)
+read_emissions(Sets, Switch, region_full, s_rawresults) = _no_raw_results(s_rawresults)
 
 function read_nettrade(Sets, Switch, region_full, s_rawresults::CSVResult)
     in_data=CSV.read(joinpath(Switch.resultdir[], "NetTradeAnnual_" * Switch.model_region * "_" * Switch.emissionPathway * "_" * Switch.emissionScenario * "_" *Switch.extr_str_results * ".csv"), DataFrame)
@@ -609,21 +579,6 @@ function read_nettrade(Sets, Switch, region_full, s_rawresults::TXTResult)
     return tmp_NetTradeAnnual
 end
 
-function read_nettrade(Sets, Switch, region_full, s_rawresults::TXTandCSV)
-    try
-        tmp_NetTradeAnnual = read_nettrade(Sets, Switch, region_full, TXTResult(s_rawresults.filename))
-        return tmp_NetTradeAnnual
-    catch
-        try
-            tmp_NetTradeAnnual = read_nettrade(Sets, Switch, region_full, CSVResult())
-            return tmp_NetTradeAnnual
-        catch
-            return println("Error: Missing result investment result files for dispatch.")
-        end
-    end
-end
-
-function read_nettrade(Sets, Switch, region_full, s_rawresults)
-    return println("Raw Result types not specified or set to NoRawResult, please specify the types
-     of the raw results from the investment run between CSVResult and TXTResult.")
-end
+read_nettrade(Sets, Switch, region_full, s_rawresults::TXTandCSV) =
+    read_nettrade(Sets, Switch, region_full, _txt_or_csv(Switch, s_rawresults))
+read_nettrade(Sets, Switch, region_full, s_rawresults) = _no_raw_results(s_rawresults)

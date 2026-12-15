@@ -12,6 +12,7 @@ GENeSYSMOD
 Pages = [
     "manual/quick-start.md",
     "manual/simple-example.md",
+    "manual/dispatch.md",
     "manual/NEWS.md"
 ]
 ```

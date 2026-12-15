@@ -392,7 +392,14 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
             println("  Results: db : ", Dates.now()-_tr); _tr = Dates.now()
         end
         genesysmod_getspecifiedduals(model,switch,switch.extr_str_results, considered_duals)
-        println("  Results: specified_duals : ", Dates.now()-_tr)
+        println("  Results: specified_duals : ", Dates.now()-_tr); _tr = Dates.now()
+        # inputs of the PowerSectorDispatch, written whatever result export was chosen
+        try
+            write_dispatch_inputs(model, Sets, Params, Settings, switch, switch.extr_str_results)
+        catch e
+            @warn "Could not write the inputs of the PowerSectorDispatch." exception=e
+        end
+        println("  Results: dispatch inputs : ", Dates.now()-_tr)
     else
         println("Termination status:", termination_status(model), ".")
     end
