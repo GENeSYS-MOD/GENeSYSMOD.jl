@@ -77,6 +77,44 @@ function genesysmod_results_raw(model, VarPar, Params, Sets, Switch,extr_str, s_
     genesysmod_results_raw(model, VarPar, Params, Sets, Switch,extr_str, TXTResult(s_rawresults.filename))
 end
 
+"""
+    keep_row!(model, family, name, ref)
+
+Remember a constraint whose dual the results read (the EB2 and EB3 balances), with its name, in
+`model.ext`. The results then take the rows from here instead of scanning every constraint of the
+model by name, which is slow for large models and very slow when the model lives in the solver
+(direct mode).
+"""
+function keep_row!(model, family::String, name::String, ref)
+    rows = get!(() -> Dict{String,Vector{Tuple{String,ConstraintRef}}}(), model.ext, :genesysmod_rows)
+    push!(get!(() -> Tuple{String,ConstraintRef}[], rows, family), (name, ref))
+    return ref
+end
+
+# register a family of kept rows, so that it counts as kept even when no row of it is built
+keep_family!(model, family::String) = (get!(get!(() -> Dict{String,Vector{Tuple{String,ConstraintRef}}}(),
+    model.ext, :genesysmod_rows), family, Tuple{String,ConstraintRef}[]); nothing)
+
+# the kept rows of one family, in the order they were built; nothing if the family was not kept
+_kept_rows(model, family) = haskey(model.ext, :genesysmod_rows) ? get(model.ext[:genesysmod_rows], family, nothing) : nothing
+
+"""
+    row_by_name(model, name)
+
+The constraint called `name`, or `nothing`: from the kept rows when it is one of them (no lookup in
+the solver), otherwise `constraint_by_name`.
+"""
+function row_by_name(model, name::String)
+    if haskey(model.ext, :genesysmod_rows)
+        index = get!(model.ext, :genesysmod_rows_by_name) do
+            Dict{String,ConstraintRef}(n => c for rows in values(model.ext[:genesysmod_rows]) for (n, c) in rows)
+        end
+        c = get(index, name, nothing)
+        c === nothing || return c
+    end
+    return constraint_by_name(model, name)
+end
+
 function genesysmod_getduals(model,Switch,extr_str)
     df=DataFrames.DataFrame(names=[],values=[])
     for (F, S) in list_of_constraint_types(model)
@@ -94,10 +132,10 @@ end
 function genesysmod_getspecifiedduals(model,Switch,extr_str, specified_constraints)
     df=DataFrames.DataFrame(names=[],values=[])
     for con in specified_constraints
-        c = constraint_by_name(model,con)
+        c = row_by_name(model,con)
         c === nothing && continue  # constraint may be absent if its `< 999999` guard skipped it
         d = dual(c)
-        n = name(c)
+        n = con   # the name it was found by
         if d != 0 && n != ""
             push!(df,(n,d))
         end
@@ -112,17 +150,26 @@ end
 
 function genesysmod_getdualsbyname(model,Switch,extr_str, constr_name)
     df=DataFrames.DataFrame(names=[],values=[])
-    constr_list=[]
-    for (F, S) in list_of_constraint_types(model)
-        for con in all_constraints(model, F, S)
-            if occursin(constr_name, name(con))
-                push!(constr_list,con)
+    kept = _kept_rows(model, constr_name)
+    if kept !== nothing
+        # the rows of this family, kept when they were built, in build order
+        for (n, con) in kept
+            d = dual(con)
+            d != 0 && push!(df, (n, d))
+        end
+    else
+        constr_list=[]
+        for (F, S) in list_of_constraint_types(model)
+            for con in all_constraints(model, F, S)
+                if occursin(constr_name, name(con))
+                    push!(constr_list,con)
+                end
             end
         end
-    end
-    for con in constr_list
-        if dual(con) != 0
-            push!(df,(name(con),dual(con)))
+        for con in constr_list
+            if dual(con) != 0
+                push!(df,(name(con),dual(con)))
+            end
         end
     end
     date = Dates.now()
@@ -150,13 +197,13 @@ function undiscounted_resourcecosts_from_duals(model, Sets, Params, Settings, Sw
     for y ∈ 𝓨, r ∈ 𝓡
         undiscount = (1+Settings.GeneralDiscountRate[r])^(y-Switch.StartYear+0.5)
         for f ∈ 𝓕
-            c = constraint_by_name(model, "EB3_EnergyBalanceEachYear|$(y)|$(f)|$(r)")
+            c = row_by_name(model, "EB3_EnergyBalanceEachYear|$(y)|$(f)|$(r)")
             if c !== nothing
                 resourcecosts[r,f,y] = dual(c) * undiscount
             else
                 price = 0.0
                 for l ∈ 𝓛
-                    c = constraint_by_name(model, "EB2_EnergyBalanceEachTS|$(y)|$(l)|$(f)|$(r)")
+                    c = row_by_name(model, "EB2_EnergyBalanceEachTS|$(y)|$(l)|$(f)|$(r)")
                     c === nothing || (price += Params.YearSplit[l,y] * dual(c))
                 end
                 resourcecosts[r,f,y] = price * undiscount

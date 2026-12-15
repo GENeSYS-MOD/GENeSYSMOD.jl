@@ -37,13 +37,16 @@ function add_energy_balance_timeslice!(ctx::ModelContext, d, cs)
     end
   end end end
 
+  keep_family!(model, "EB2_EnergyBalanceEachTS")
   for y ∈ 𝓨 for f ∈ 𝓕 for r ∈ 𝓡
     if TagTimeIndependentFuel[y,f,r] == 0
         for l ∈ 𝓛
-            @constraint(model,sum(Vars.RateOfActivity[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y] for (t,m) ∈ LoopSetOutput[(r,f,y)])* Params.YearSplit[l,y] ==
+            nm = "EB2_EnergyBalanceEachTS|$(y)|$(l)|$(f)|$(r)"
+            c = @constraint(model,sum(Vars.RateOfActivity[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y] for (t,m) ∈ LoopSetOutput[(r,f,y)])* Params.YearSplit[l,y] ==
         (Params.Demand[y,l,f,r] + sum(Vars.RateOfActivity[y,l,t,m,r]*Params.InputActivityRatio[r,t,f,m,y]*Params.TimeDepEfficiency[r,t,l,y] for (t,m) ∈ LoopSetInput[(r,f,y)])*Params.YearSplit[l,y] + Vars.NetTrade[y,l,f,r]),
-            base_name="EB2_EnergyBalanceEachTS|$(y)|$(l)|$(f)|$(r)")
-            push!(considered_duals, "EB2_EnergyBalanceEachTS|$(y)|$(l)|$(f)|$(r)")
+            base_name=nm)
+            push!(considered_duals, nm)
+            keep_row!(model, "EB2_EnergyBalanceEachTS", nm, c)
         end
     end
   end end end
@@ -76,6 +79,7 @@ function add_energy_balance_annual!(ctx::ModelContext, d, cs)
   ############### Energy Balance B #############
 
   start=Dates.now()
+  keep_family!(model, "EB3_EnergyBalanceEachYear")
   for y ∈ 𝓨 for f ∈ 𝓕 for r ∈ 𝓡
     if (sum(Params.TradeRoute[r,rr,f,y] for rr ∈ 𝓡) > 0) && (Params.Tags.TagCanFuelBeTraded[f] != 0)
       @constraint(model, sum(Vars.NetTrade[y,l,f,r] for l ∈ 𝓛) == Vars.NetTradeAnnual[y,f,r], base_name="EB5_AnnualNetTradeBalance|$(y)|$(f)|$(r)")
@@ -84,9 +88,11 @@ function add_energy_balance_annual!(ctx::ModelContext, d, cs)
     end
 
     if TagTimeIndependentFuel[y,f,r] != 0
-      @constraint(model, sum(Vars.RateOfActivity[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y]*Params.YearSplit[l,y] for l ∈ 𝓛 for (t,m) ∈ LoopSetOutput[(r,f,y)]) >=
+      nm = "EB3_EnergyBalanceEachYear|$(y)|$(f)|$(r)"
+      c = @constraint(model, sum(Vars.RateOfActivity[y,l,t,m,r]*Params.OutputActivityRatio[r,t,f,m,y]*Params.YearSplit[l,y] for l ∈ 𝓛 for (t,m) ∈ LoopSetOutput[(r,f,y)]) >=
       sum( Vars.RateOfActivity[y,l,t,m,r]*Params.InputActivityRatio[r,t,f,m,y]*Params.TimeDepEfficiency[r,t,l,y]*Params.YearSplit[l,y] for l ∈ 𝓛 for (t,m) ∈ LoopSetInput[(r,f,y)]) + Vars.NetTradeAnnual[y,f,r],
-      base_name="EB3_EnergyBalanceEachYear|$(y)|$(f)|$(r)")
+      base_name=nm)
+      keep_row!(model, "EB3_EnergyBalanceEachYear", nm, c)
     end
   end end end
   print("Cstr: Energy Balance B : ",Dates.now()-start,"\n")
