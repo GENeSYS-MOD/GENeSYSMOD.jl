@@ -19,7 +19,7 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
     switch_reserve=0,switch_base_year_bounds_debugging=0, switch_errorcheck=2, switch_results_db=0,
     switch_endogenous_specifieddemandforecasting=1,
     extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",switch_iis=1,
-    project_scenario="none", historic_capacity_lock_year=0)
+    project_scenario="none", historic_capacity_lock_year=0, direct_mode=false)
 
     switch = Switch(; year=year, DNLPsolver=DNLPsolver, model_region=model_region,
         data_base_region=data_base_region, data_file=data_file, hourly_data_file=hourly_data_file,
@@ -47,19 +47,22 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
         switch_reserve=switch_reserve, switch_errorcheck=switch_errorcheck, switch_results_db=switch_results_db,
         switch_endogenous_specifieddemandforecasting=switch_endogenous_specifieddemandforecasting,
         project_scenario=project_scenario, historic_capacity_lock_year=historic_capacity_lock_year)
-    return genesysmod_build_model(switch)
+    direct_mode && solver === nothing && throw(ArgumentError("direct_mode = true needs the solver"))
+    return genesysmod_build_model(switch; optimizer = direct_mode ? solver : nothing)
 end
 
 """
-    genesysmod_build_model(switch::Switch) -> (model, case)
+    genesysmod_build_model(switch::Switch; optimizer=nothing) -> (model, case)
 
 Build the model of the investment run described by `switch` (see `Switch`, `read_switches`)
-without solving it.
+without solving it. With an `optimizer` (e.g. `CPLEX.Optimizer`) the model is built in JuMP's direct
+mode, straight into an instance of that solver, with no copy of the model kept in Julia; see
+`direct_mode` in `genesysmod`.
 """
-function genesysmod_build_model(switch::Switch)
+function genesysmod_build_model(switch::Switch; optimizer=nothing)
     switch.switch_dispatch isa NoDispatch || throw(ArgumentError("this Switch is for a dispatch run " *
         "($(switch.switch_dispatch)); build it with genesysmod_build_model_dispatch"))
-    model, Sets, Params, Emp_Sets, Maps, Vars, Settings, _tb = _build_inputs(switch)
+    model, Sets, Params, Emp_Sets, Maps, Vars, Settings, _tb = _build_inputs(switch; optimizer=optimizer)
 
     #
     # ####### Including Equations #############
@@ -72,14 +75,28 @@ function genesysmod_build_model(switch::Switch)
      "Switch" => switch, "Vars" => Vars, "Maps" => Maps, "Settings" => Settings, "ConsideredDuals" => considered_duals)
 end
 
+"""
+    _new_model(optimizer)
+
+An empty JuMP model: the default (Julia keeps the model and copies it into the solver at
+`optimize!`) for `optimizer === nothing`, else JuMP's direct mode, in which every variable and
+constraint goes straight into an instance of `optimizer` as it is created. Direct mode needs no
+second copy of the model during the solve; the solver is fixed when the build starts, and every
+query of the model (names, bounds) is a call into the solver.
+"""
+_new_model(optimizer) = optimizer === nothing ? JuMP.Model() : JuMP.direct_model(MOI.instantiate(optimizer))
+
+# a model built in direct mode already has its solver
+_is_direct(model) = !(JuMP.backend(model) isa MOI.Utilities.CachingOptimizer)
+
 # The investment build up to the equations: data, variables, settings, bounds, scenario data and
 # the input checks. Returns the time of its last step, from which the equations are timed.
-function _build_inputs(switch::Switch)
+function _build_inputs(switch::Switch; optimizer=nothing)
     if !isdir(switch.resultdir[])
         mkdir(switch.resultdir[])
     end
 
-    model= JuMP.Model()
+    model= _new_model(optimizer)
 
     #
     # ####### Load data from provided excel files and declarations #############
@@ -174,7 +191,7 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     switch_endogenous_specifieddemandforecasting=1,
     extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",switch_iis=1, solver_log=true, solver_attr=Dict(),
     switch_test_data_load=0, switch_dump_input_data=0, project_scenario="none",
-    historic_capacity_lock_year=0)
+    historic_capacity_lock_year=0, direct_mode=false)
 
     starttime = Dates.now()
 
@@ -206,7 +223,7 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     switch_endogenous_specifieddemandforecasting=switch_endogenous_specifieddemandforecasting,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
     switch_iis=switch_iis, project_scenario=project_scenario,
-    historic_capacity_lock_year=historic_capacity_lock_year);
+    historic_capacity_lock_year=historic_capacity_lock_year, direct_mode=direct_mode);
     t_build_end = Dates.now()
     return _solve_model(model, case, starttime, t_build_end; solver=solver, switch_iis=switch_iis,
         solver_log=solver_log, solver_attr=solver_attr, switch_test_data_load=switch_test_data_load,
@@ -215,15 +232,19 @@ end
 
 """
     genesysmod(switch::Switch; solver, switch_iis=1, solver_log=true, solver_attr=Dict(),
-        switch_test_data_load=0, switch_dump_input_data=0)
+        switch_test_data_load=0, switch_dump_input_data=0, direct_mode=false)
 
 Run the investment model described by `switch` (see `Switch`, `read_switches`): build, solve
 and write the results, as `genesysmod(; ...)` does with the same settings.
+
+`direct_mode = true` builds the model straight into the solver (JuMP's `direct_model`): no copy of
+the model is kept in Julia, which saves its memory during the solve, at the price of a solver fixed
+before the build. The model is the same; `genesysmod(; ...)` takes the same keyword.
 """
 function genesysmod(switch::Switch; solver, switch_iis=1, solver_log=true, solver_attr=Dict(),
-    switch_test_data_load=0, switch_dump_input_data=0)
+    switch_test_data_load=0, switch_dump_input_data=0, direct_mode=false)
     starttime = Dates.now()
-    model, case = genesysmod_build_model(switch)
+    model, case = genesysmod_build_model(switch; optimizer = direct_mode ? solver : nothing)
     t_build_end = Dates.now()
     return _solve_model(model, case, starttime, t_build_end; solver=solver, switch_iis=switch_iis,
         solver_log=solver_log, solver_attr=solver_attr, switch_test_data_load=switch_test_data_load,
@@ -274,7 +295,7 @@ function _solve_model(model, case, starttime, t_build_end; solver, switch_iis, s
     # ####### CPLEX Options #############
     #
 
-    set_optimizer(model, solver)
+    _is_direct(model) || set_optimizer(model, solver)
 
     if solver_name(model) == "Gurobi"
         set_optimizer_attribute(model, "Threads", threads)

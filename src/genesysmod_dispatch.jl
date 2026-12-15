@@ -15,7 +15,7 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
         elmod_dunkelflaute = 0, switch_raw_results = CSVResult(), switch_processed_results = 1, switch_LCOE_calc=0,
         switch_dispatch = OneNodeSimple("DE"), extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",
         switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1,dispatch_week=nothing,
-        switch_errorcheck=2, switch_results_db=0, switch_endogenous_specifieddemandforecasting=1)
+        switch_errorcheck=2, switch_results_db=0, switch_endogenous_specifieddemandforecasting=1, direct_mode=false)
 
     if switch_dispatch isa PowerSectorDispatch
         return genesysmod_build_model_power_dispatch(switch_dispatch; year=year,
@@ -66,16 +66,20 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
         switch_endogenous_specifieddemandforecasting=switch_endogenous_specifieddemandforecasting,
         project_scenario="none", # the dispatch build applies no scenario data
         historic_capacity_lock_year=0) # capacities come from the investment run
-    return genesysmod_build_model_dispatch(switch; dispatch_week=dispatch_week)
+    direct_mode && solver === nothing && throw(ArgumentError("direct_mode = true needs the solver"))
+    return genesysmod_build_model_dispatch(switch; dispatch_week=dispatch_week,
+        optimizer = direct_mode ? solver : nothing)
 end
 
 """
-    genesysmod_build_model_dispatch(switch::Switch; dispatch_week=nothing) -> (model, case)
+    genesysmod_build_model_dispatch(switch::Switch; dispatch_week=nothing, optimizer=nothing) -> (model, case)
 
 Build the dispatch model described by `switch` (its `switch_dispatch` is the dispatch type)
 without solving it. The investment run whose capacities it fixes must have written its results.
+With an `optimizer`, the model is built in direct mode (see `genesysmod_build_model`); the power
+sector dispatch ignores it.
 """
-function genesysmod_build_model_dispatch(switch::Switch; dispatch_week=nothing)
+function genesysmod_build_model_dispatch(switch::Switch; dispatch_week=nothing, optimizer=nothing)
     switch.switch_dispatch isa NoDispatch && throw(ArgumentError("switch_dispatch is NoDispatch(): give the " *
         "dispatch type, e.g. Switch(switch; switch_dispatch=OneNodeSimple(\"DE\"))"))
     if switch.switch_dispatch isa PowerSectorDispatch
@@ -87,7 +91,7 @@ function genesysmod_build_model_dispatch(switch::Switch; dispatch_week=nothing)
     end
 
     starttime= Dates.now()
-    model= JuMP.Model()
+    model= _new_model(optimizer)
 
     #
     # ####### Load data from provided excel files and declarations #############
@@ -150,7 +154,7 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
         elmod_dunkelflaute = 0, switch_raw_results = CSVResult(), switch_processed_results = 1, switch_LCOE_calc=0,
         switch_dispatch = OneNodeSimple("DE"), extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",
         switch_base_year_bounds_debugging = 0, switch_reserve = 0, switch_iis=1, dispatch_week=nothing, solver_log=true, solver_attr=Dict(),
-        switch_results_db=0)
+        switch_results_db=0, direct_mode=false)
 
     if switch_dispatch isa PowerSectorDispatch
         return genesysmod_power_dispatch(switch_dispatch; solver=solver, year=year,
@@ -189,13 +193,13 @@ function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DN
     switch_LCOE_calc=switch_LCOE_calc,
     switch_dispatch=switch_dispatch, switch_reserve = switch_reserve,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
-    switch_iis=switch_iis,dispatch_week=dispatch_week, switch_results_db=switch_results_db);
+    switch_iis=switch_iis,dispatch_week=dispatch_week, switch_results_db=switch_results_db, direct_mode=direct_mode);
     return _solve_dispatch(model, case, starttime; solver=solver, switch_iis=switch_iis, solver_log=solver_log,
         solver_attr=solver_attr)
 end
 
 """
-    genesysmod_dispatch(switch::Switch; solver, dispatch_week=nothing, switch_iis=1, solver_log=true,
+    genesysmod_dispatch(switch::Switch; solver, dispatch_week=nothing, switch_iis=1, solver_log=true, direct_mode=false,
         solver_attr=Dict())
 
 Run the dispatch model described by `switch` (see `Switch`, `read_switches`; its `switch_dispatch`
@@ -203,7 +207,7 @@ is the dispatch type): build, solve and write the results, as `genesysmod_dispat
 with the same settings.
 """
 function genesysmod_dispatch(switch::Switch; solver, dispatch_week=nothing, switch_iis=1, solver_log=true,
-    solver_attr=Dict())
+    solver_attr=Dict(), direct_mode=false)
     if switch.switch_dispatch isa PowerSectorDispatch
         _write_run_switches(switch, switch.extr_str_dispatch)
         return genesysmod_power_dispatch(switch.switch_dispatch; solver=solver, _power_dispatch_kwargs(switch)...,
@@ -211,7 +215,8 @@ function genesysmod_dispatch(switch::Switch; solver, dispatch_week=nothing, swit
             solver_log=solver_log, solver_attr=solver_attr, switch_results_db=Int(switch.switch_results_db))
     end
     starttime = Dates.now()
-    model, case = genesysmod_build_model_dispatch(switch; dispatch_week=dispatch_week)
+    model, case = genesysmod_build_model_dispatch(switch; dispatch_week=dispatch_week,
+        optimizer = direct_mode ? solver : nothing)
     return _solve_dispatch(model, case, starttime; solver=solver, switch_iis=switch_iis, solver_log=solver_log,
         solver_attr=solver_attr)
 end
@@ -252,7 +257,7 @@ function _solve_dispatch(model, case, starttime; solver, switch_iis, solver_log,
     end
     switch.resultdir[] = new_resdir #update the value inside the ref with the new directory
 
-    set_optimizer(model, solver)
+    _is_direct(model) || set_optimizer(model, solver)
 
     if solver_name(model) == "Gurobi"
         set_optimizer_attribute(model, "Threads", threads)
