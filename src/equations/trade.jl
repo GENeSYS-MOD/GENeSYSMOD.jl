@@ -16,7 +16,7 @@ function add_trade_capacities!(ctx::ModelContext, d, cs)
           @constraint(model,
             Vars.Import[y,l,"Power",r,rr] <=
               Vars.TotalTradeCapacity[y,"Power",rr,r]*Params.YearSplit[l,y]*31.536,
-            base_name="TrC1_TradeCapacityPowerLinesImport|$y|$(l)_Power|$r|$rr")
+            base_name="TrC1_TradeCapacityPowerLinesImport|$y|$l|Power|$r|$rr")
         end
       end
       if Params.TradeCapacityGrowthCosts[r,rr,f] != 0
@@ -77,7 +77,7 @@ function add_trade_capacities!(ctx::ModelContext, d, cs)
       if Params.TradeCapacityGrowthCosts[r,rr,f] > 0 && f != "Power"
         @constraint(model,
           sum(Vars.Import[y,l,f,rr,r] for l ∈ 𝓛) <= Vars.TotalTradeCapacity[y,f,r,rr],
-          base_name="TrC7_TradeCapacityLimitNonPower$y|$f|$r|$rr")
+          base_name="TrC7_TradeCapacityLimitNonPower|$y|$f|$r|$rr")
       end
       if Params.TradeRoute[r,rr,"Power",y] > 0 && f == "Power"
         @constraint(model,
