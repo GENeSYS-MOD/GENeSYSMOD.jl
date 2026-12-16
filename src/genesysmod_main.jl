@@ -19,7 +19,7 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
     switch_reserve=0,switch_base_year_bounds_debugging=0, switch_errorcheck=2, switch_results_db=0,
     switch_endogenous_specifieddemandforecasting=1,
     extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",switch_iis=1,
-    project_scenario="none")
+    project_scenario="none", historic_capacity_lock_year=0)
 
     if elmod_nthhour != 0 && (elmod_daystep !=0 || elmod_hourstep !=0)
         @warn "Both elmod_nthhour and elmod_daystep/elmod_hourstep are defined.
@@ -95,7 +95,8 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
     switch_errorcheck,
     switch_results_db,
     switch_endogenous_specifieddemandforecasting,
-    project_scenario)
+    project_scenario,
+    historic_capacity_lock_year)
 
     model= JuMP.Model()
 
@@ -126,7 +127,9 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
     println("Build: bounds : ", Dates.now()-_tb); _tb = Dates.now()
 
     #
-    # ####### load additional bounds and data for certain scenarios #############
+    # ####### optional scenario data for the model region #############
+    # The scenario data now lives in the input data (GENeSYS_MOD.data); a region file
+    # src/genesysmod_scenariodata_<model_region>.jl is still applied if one exists.
     #
 
     scn_file = "genesysmod_scenariodata_$(switch.model_region).jl"
@@ -135,10 +138,8 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
         modname = Symbol("ScenarioData", uppercasefirst(switch.model_region))
         scenario_module = getfield(GENeSYSMOD, modname)
         scenario_module.genesysmod_scenariodata(model,Sets,Params,Maps,Vars,switch)
-    else
-        @warn "No scenario data for region $(switch.model_region) found at $(scn_path)!"
+        println("Build: scenariodata : ", Dates.now()-_tb); _tb = Dates.now()
     end
-    println("Build: scenariodata : ", Dates.now()-_tb); _tb = Dates.now()
 
     #
     # ####### load an optional project-specific scenario overlay #############
@@ -199,7 +200,8 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     switch_reserve=0,switch_base_year_bounds_debugging=0, switch_errorcheck=2, switch_results_db=0,
     switch_endogenous_specifieddemandforecasting=1,
     extr_str_results = "inv_run", extr_str_dispatch="dispatch_run",switch_iis=1, solver_log=true, solver_attr=Dict(),
-    switch_test_data_load=0, switch_dump_input_data=0, project_scenario="none")
+    switch_test_data_load=0, switch_dump_input_data=0, project_scenario="none",
+    historic_capacity_lock_year=0)
 
     starttime = Dates.now()
 
@@ -230,7 +232,8 @@ function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=201
     switch_reserve=switch_reserve, switch_errorcheck=switch_errorcheck, switch_results_db=switch_results_db,
     switch_endogenous_specifieddemandforecasting=switch_endogenous_specifieddemandforecasting,
     extr_str_results = extr_str_results, extr_str_dispatch=extr_str_dispatch,
-    switch_iis=switch_iis, project_scenario=project_scenario);
+    switch_iis=switch_iis, project_scenario=project_scenario,
+    historic_capacity_lock_year=historic_capacity_lock_year);
     t_build_end = Dates.now()
     Sets = case["Sets"]
     Params = case["Params"]

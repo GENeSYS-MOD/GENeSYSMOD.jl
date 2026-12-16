@@ -151,6 +151,15 @@ function create_daa(in_data::DataFrame, tab_name, els...) # els contains the Set
 end
 
 """
+    _entries(cond, A::DenseAxisArray)
+
+Index tuples of the entries of `A` whose value satisfies `cond`, in storage order,
+e.g. `_entries(<(999999), Params.TotalAnnualMaxProduction)` gives every `(r,t,f,y)` with a limit.
+"""
+_entries(cond, A::JuMP.Containers.DenseAxisArray) =
+    [ntuple(d -> axes(A, d)[I[d]], ndims(A)) for I ∈ findall(cond, A.data)]
+
+"""
 Create dense axis array initialized at a given value (`init_value` where the sheet has no row).
 """
 function create_daa_init(in_data, tab_name,init_value=0, els...) # els contains the Sets, col_names is the name of the columns in the df as symbols

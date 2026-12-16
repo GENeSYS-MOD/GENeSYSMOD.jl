@@ -97,7 +97,8 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
     switch_errorcheck,
     switch_results_db,
     switch_endogenous_specifieddemandforecasting,
-    "none") # project_scenario: the dispatch build applies no scenario data
+    "none", # project_scenario: the dispatch build applies no scenario data
+    0) # historic_capacity_lock_year: capacities come from the investment run
 
     starttime= Dates.now()
     model= JuMP.Model()
