@@ -1,83 +1,73 @@
-# Quick Start
+# Getting started
 
 ## Installation
 
-1.	We suggest using [Visual Studio Code](https://code.visualstudio.com/).
+1. Install Julia 1.12 or later, for example with [juliaup](https://julialang.org/downloads/).
+   [Visual Studio Code](https://code.visualstudio.com/) with its Julia extension is a convenient
+   editor, but any will do.
+2. Create a folder for your runs, start Julia there, and add the package and two solvers to a
+   new environment (type `]` to enter the package manager):
 
-2.	Download the latest stable version of [the Julia Programming Language (julialang.org)](https://julialang.org/downloads/).
+   ```julia
+   pkg> activate .
+   pkg> add GENeSYSMOD HiGHS Ipopt
+   ```
 
-3.	Install Julia extension in Visual Studio Code:
-  * Click 'Extensions' buttion in Visual Studio Code on the left ribbon.
-  * Search for 'Julia', then install. 
+   [HiGHS](https://highs.dev/) is an open-source LP solver. [Ipopt](https://coin-or.github.io/Ipopt/)
+   solves the small nonlinear program of the time-series reduction.
+3. The first `using GENeSYSMOD` takes a few minutes: besides compiling, it installs through
+   CondaPkg the Python environment used to process the data (see [Input data](@ref)).
 
-4.	Download an optimization solver and get a license:
-  *	Gurobi
-    - Academic licensed are issued by [Gurobi](https://www.gurobi.com/academia/academic-program-and-licenses/).
-    - Commercial License.
-  *	[CPLEX](https://www.ibm.com/products/ilog-cplex-optimization-studio/cplex-optimizer)
-  *	[HiGHS](https://highs.dev/), open source solver.
+For models of real size, a commercial solver is much faster than HiGHS: add
+[Gurobi.jl](https://github.com/jump-dev/Gurobi.jl) or [CPLEX.jl](https://github.com/jump-dev/CPLEX.jl)
+and their licence, and pass `Gurobi.Optimizer` or `CPLEX.Optimizer` as `solver`.
 
-5.	[Optional] This step is optional and can be skipped if you only want to run the model and do not need to look into the code behind the model. If you choose to clone, follow steps 6 and 7 as well, otherwise go to step 8. Clone the GitHub repository for [GENeSYSMOD.jl](https://github.com/GENeSYS-MOD/GENeSYSMOD.jl)
-  *	Download git: [Git - Downloads](https://git-scm.com/)
-  *	Navigate to the folder where you want the repo to be located.
-  * Open Git Bash by right clicking in the chosen folder and choosing "Git Bash Here"
-  * Type the following command in Git Bash:
+## A first run
 
-```
-git clone https://github.com/GENeSYS-MOD/GENeSYSMOD.jl.git
-git pull
-```
-
-6.	[Optional] Open GENeSYS-MOD folder in Visual Studios
-  *	File > Open folder
-
-7.	[Optional] Change to Julia environment for GENeSYSMOD.jl.
-
-8.  Open the Julia REPL by using the Alt+J+O command. The REPL(read-eval-print loop) is the interactive command line interface in Julia.
-
-9.	Install packages in Visual Studio:
-  *	In the REPL terminal, type ']' to change to enter pkg mode
-  * Type 'add <package>', where package is equal to:
-    - GENeSYSMOD
-    - JuMP
-    - Dates
-    - XLSX
-    - DataFrames
-    - CSV	
-    - Ipopt
-    - <your chosen solver>
-
-10.	You have now installed all packages necessary to run GENeSYS-MOD and can run a case by using the genesysmod function. Examples can be found in the tests.
-
-## Running a case
-
-Create a folder where you will be able to store your scripts, inputs and outputs of the model. 
-
-If you have cloned the repository and plan on changing the code of the model locally, you can then include the following at the top of your script: 
+The package comes with a small test dataset (five European countries, nine model years). This
+script runs it with one timeslice every 80 days and 4 hours, which is coarse but takes only a few
+minutes:
 
 ```julia
-Pkg.develop(path="..\\GENeSYSMOD.jl")
-using GENeSYSMOD
-```
-Where you replace the path with the relative or absolute path to the package. Note the "\\".
+using GENeSYSMOD, HiGHS, Ipopt
 
-Otherwise (**RECOMMENDED**), for simply running the model without modifying the model or constraints, use:
+model, data = genesysmod(;
+    solver = HiGHS.Optimizer,
+    DNLPsolver = Ipopt.Optimizer,
+    elmod_daystep = 80, elmod_hourstep = 4,
+    inputdir = joinpath(pkgdir(GENeSYSMOD), "test", "TestData", "Inputs"),
+    data_file = "RegularParameters_testdata",
+    hourly_data_file = "Timeseries_testdata",
+    resultdir = joinpath(pwd(), "Results"),
+    model_region = "testdata",
+    switch_base_year_bounds = 0,     # the test data are not calibrated to the statistics
+    write_reduced_timeserie = 0,     # would write into inputdir, here the installed package
+    switch_processed_results = 1)    # write the result tables as CSV
+```
+
+The run reads the two workbooks, reduces the hourly series to timeslices with Ipopt, builds the
+linear program (the build steps are printed with their duration), checks the input data, solves
+with HiGHS and writes the results. It ends with a breakdown of the time spent.
+
+Then look at the results, in Julia:
+
 ```julia
-using GENeSYSMOD
+using JuMP
+termination_status(model)                              # OPTIMAL
+objective_value(model)                                 # discounted total system cost
+value.(model[:TotalCapacityAnnual])[2050, :, "DE"]     # capacities in Germany in 2050 (GW)
 ```
 
-You can then run the model by running the function `genesysmod` with the appropriate `Switch`.
+or in the folder `Results`, where `output_capacity_testdata_MinimalExample_globalLimit_inv_run.csv`
+and the other `output_*` files hold the capacities, production, emissions, costs and trade (see
+[Results](@ref)).
 
+## Next steps
 
-## Using the published dataset
-
-A dataset is published on the repository GENeSYS-MOD.data: (https://github.com/GENeSYS-MOD/GENeSYS_MOD.data)
-This repository contains the data including the sources and assumptions necessay to run the model at a european level with a country resolution. Data for over regions may be added with time. 
-It also contains the tools necessary to produce the input file for the model from this data. The tools are accessed via a jupyter notebook script. More information can be found on the repository.
-
-You can directly retrieve preprocessed datafiles that are part of releases of the data repository for the main geographic scopes and storylines. To do this you can use the `fetch_data_release` function.
-
-It is also possible to use the function `update_and_process_data` to automatically clone the data repository if needed, pull the latest changes and create the input files based on your own requirements of e.g. countries, and technologies to include, defined in the file `Set_filter_files.xlsx`. In order to do this, you first need to copy the file CondaPkg.toml to your work directory and add a call to CondaPkg to your code:
-```julia
-using CondaPkg
-```
+- Run the model on real data: [Input data](@ref) shows how to get the workbooks of a data release
+  or build your own selection.
+- Choose the time resolution and the options of the model: [Switches](@ref) lists every keyword.
+- Compare runs and look at their results: [Example: comparing two runs](@ref) and
+  [Results](@ref).
+- Simulate the operation of the system hour by hour: [Dispatch runs](@ref).
+- Change the model itself: [Developing GENeSYSMOD.jl](@ref).

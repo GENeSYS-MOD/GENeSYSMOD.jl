@@ -10,7 +10,7 @@ All dispatch runs are started with [`genesysmod_dispatch`](@ref); the type passe
 `switch_dispatch` decides which model is built. Four types are available:
 
 | | `OneNodeSimple` | `TwoNodes` | `OneNodeStorage` | `PowerSectorDispatch` |
-|---|---|---|---|---|
+|:---|:---|:---|:---|:---|
 | Sectors | all | all | all | power only |
 | Regions | one | one + aggregated rest | one | all |
 | Neighbouring regions | none (isolated) | one "Rest" region | trade as storage | each region explicitly |

@@ -1,12 +1,13 @@
 """
     update_and_process_data(; settings_file=nothing, scenario_option="Europe_EnVis_Green",
-                            datadir=nothing, resultdir=nothing, output_format="long", processing_option="both")
+                            datadir=nothing, resultdir=nothing, output_format="long", processing_option="both",
+                            debugging_output=false, data_base_region="DE")
 Fetches the latest changes from the GENeSYS_MOD.data repository, merges them, and processes the data using a Python function.
 # Arguments
-- `settings_file::Union{String, Nothing}`: Absolute path to the settings file. If `nothing`, defaults to "Set_filter_file.xlsx" in the current directory.
+- `settings_file::Union{String, Nothing}`: Absolute path to the settings file. If `nothing`, the file "Set_filter_file.xlsx" in the folder "Conversion Script" of the data repository.
 - `scenario_option::String`: Scenario option for the processing function. Default is "Europe_EnVis_Green".
-- `datadir::Union{String, Nothing}`: Directory of the data repository. If `nothing`, defaults to "GENeSYS_MOD.data" in the current directory.
-- `resultdir::Union{String, Nothing}`: Directory to save the output files. If `nothing`, the files are not moved and can be found in GENeSYS_MOD.data/Output.
+- `datadir::Union{String, Nothing}`: Directory of the data repository; it is cloned there if it is not a clone yet. If `nothing`, the folder "GENeSYS_MOD.data" in the folder of the package, which is read-only when the package is installed with `Pkg.add`: give a directory.
+- `resultdir::Union{String, Nothing}`: Directory to save the output files, with a time stamp added to their names. If `nothing`, the files are not moved and can be found in "Output/output_excel" of the data repository.
 - `output_format::String`: Format of the output data, "long" or "wide". Default is "long".
 - `processing_option::String`: Specifies what data to process. Options are "parameters_only", "timeseries_only", or "both". Default is "both".
 - `debugging_output::Bool`: Specifies if there should be more information in case of a code error. Default is `false`.

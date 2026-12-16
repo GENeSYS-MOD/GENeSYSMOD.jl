@@ -16,7 +16,8 @@ Closes # (issue number, if applicable)
 
 - [ ] Code follows project conventions
 - [ ] Tests have been added/updated (if needed)
-- [ ] Documentation has been updated (if applicable)
+- [ ] Documentation has been updated (if applicable): `docs/src` for the Julia package (new or changed keywords on the Switches page)
+- [ ] GENeSYS-MOD documentation (GENeSYS_MOD.readthedocs) updated for new or changed sets, parameters or equations
 - [ ] Relevant issues linked
 - [ ] NEWS.md updated
 - [ ] Version number increase applied (if planned for release)

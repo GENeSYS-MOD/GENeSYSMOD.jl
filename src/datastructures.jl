@@ -796,110 +796,19 @@ struct SubsetsIni <: InputClass
 end
 
 """
-Switches used to define a model run.
+Switches of a run: the input files, the time resolution, the solver of the time-series reduction
+and the options of the model.
 
-The switches corresponds to various elements and define for instance the input files and
-folders, as well as the inclusion or not of various features.
+A `Switch` is made by [`genesysmod`](@ref), [`genesysmod_build_model`](@ref) and the dispatch
+entry points from their keyword arguments, and returned with the data of the run
+(`data["Switch"]`); every run writes it to `output_switches`. Its fields are these keywords,
+described with their defaults on the [Switches](@ref) page, except:
 
-# Fields
-
-- **`StartYear :: Int16`** First year of the study horizon.\n
-- **`DNLPsolver`** Solver used for the time reduction algorithm. The recommended solver
-is Ipopt as it is open but other commercial solvers with a julia integration can be used.\n
-- **`model_region ::String`** Name of the modelled region. It will be used in naming files.\n
-- **`data_base_region ::String`** Reference region. Input data are used as they are read
-(regions are filled by the data pipeline); only the power sector dispatch takes the emission
-factors, storage efficiencies and CO2 price of this region for every region.\n
-- **`data_file ::String`** Path to the main input data file.\n
-- **`hourly_data_file ::String`** Path to the input data file containing the timeseries.\n
-- **`threads ::Int16`** Number of threads to use for solving the model. Default is 4. To
-automatically use th emaximum available number of threads, use the value 0.\n
-- **`emissionPathway ::String`** Name of the emission pathway. Used in naming files.\n
-- **`emissionScenario ::String`** Name of the emission scenario. Used in naming files.\n
-- **`socialdiscountrate ::Float64`** Sets the value of the setting social discount rate.\n
-- **`inputdir ::String`** Directory containing the input files.\n
-- **`resultdir ::String`** Directory where the results files will be written.\n
-- **`switch_infeasibility_tech :: Int8`** Switch used to include the infeasibility
-technologies in the model. These technologies are used to debug an infeasible model and
-allow the model to run feasible by relaxing the problem with slack production technologies.\n
-- **`switch_investLimit ::Int16`** Used to enable Investment limits. This activates phase in
-constraints for renewable technologies, phase out constraints for fossil technologies.
-It also activates a constraint smoothing the investment and to prevent large investment in
-a single period. It also activates a constraint limiting the investment in renewable each year to
-a percentage of the total technical potential.\n
-- **`switch_ccs ::Int16`** Used to enable CCS technologies.\n
-- **`switch_ramping ::Int16`** Used to enable ramping constraints.\n
-- **`switch_weighted_emissions ::Int16`** TODO.\n
-- **`switch_intertemporal ::Int16`** TODO.\n
-- **`switch_base_year_bounds ::Int16`** Used to enable base year bounds. This enforces the
-annual production of the different technologies in the start year.\n
-- **`switch_peaking_capacity ::Int16`** TODO.\n
-- **`set_peaking_slack ::Float16`** TODO.\n
-- **`set_peaking_minrun_share ::Float16`** TODO.\n
-- **`set_peaking_res_cf ::Float16`** TODO.\n
-- **`set_peaking_startyear ::Int16`** Year in which the peaking constraint becomes active.\n
-- **`switch_peaking_with_storages ::Int16`** Enables to fulfill the peaking constraint with storages.\n
-- **`switch_peaking_with_trade ::Int16`** Enables to fulfill the peaking constraint with trade.\n
-- **`switch_peaking_minrun ::Int16`** TODO.\n
-- **`switch_employment_calculation ::Int16`** TODO.\n
-- **`switch_endogenous_employment ::Int16`** TODO.\n
-- **`employment_data_file ::String`** TODO.\n
-- **`switch_dispatch ::Int8`** Used to enable the dispatch run.\n
-- **`elmod_nthhour ::Int16`** Step size in hour for the sampling in the time reduction algorithm.
-The default is 0 since the preferred method is to define daystep and hourstep instead.
-It corresponds to 24*daystep + hourstep.\n
-- **`elmod_starthour ::Int16`** Starting hour for the sampling in the time reduction algorithm.\n
-- **`elmod_dunkelflaute ::Int16`** Enables the addition of a period with very low wind and
-sun in the winter during the time reduction algorithm.\n
-- **`elmod_daystep ::Int16`** Number of days between each sample during the time reduction algorithm.\n
-- **`elmod_hourstep ::Int16`** Number of hours in addition tothe day step between each sample.\n
-- **`switch_raw_results ::Int8`** Used to enable the writing of raw results after a model run.
-The raw results dumps the content of all variables into CSVs.\n
-- **`switch_processed_results ::Int8`** Used to produce processed result files containing
-additional metrics not part of the raw results.\n
-- **`write_reduced_timeserie ::Int8`** Used to enable the writing of a file containing the
- results of the time reduction algorithm.\n
-- **`load_reduced_timeserie ::Int8`** If 1, skip the scaling NLP and load the reduced
- timeseries (CapacityFactor / SpecifiedDemandProfile / YearSplit / x_peakingDemand /
- optionally TimeDepEfficiency) from an Excel in `inputdir`, so two model versions can be
- driven from one identical reduced timeseries.\n
-- **`extr_str_results ::String`** Final name of the result files written by the model.\n
-- **`extr_str_dispatch ::String`**  If switch_dispatch = 1, final name of the result file form the investment
-run that will be read to fix some decision variables.\n
- - **`switch_reserve ::Int16`** Used to enable reserve margin constraints\n
-- **`switch_errorcheck ::Int8`** Input-data error checks (port of
-  genesysmod_errorcheck.gms), run after bounds/scenariodata like the GAMS include
-  order. Hard checks (missing sector tags, OperationalLife, CapacityToActivityUnit,
-  CapacityFactor, trade inconsistencies, ModalSplit sums > 1, demand without
-  producer, min > max bounds, base-year group-capacity cone, ...) abort the run;
-  soft checks (missing AvailabilityFactor, efficiency > 1) only warn — same split
-  as in GAMS. All findings (full offender lists) are written to
-  `Errorcheck_<nthhour>_<date>.txt` in the result directory.
-  0 = skip; 1 = downgrade hard errors to reports and continue;
-  2 (default) = GAMS behaviour, abort on hard errors.\n
-- **`switch_results_db ::Int8`** If 1 (default 0), all outputs (processed result tables,
-  raw variables, VarPar intermediates) are written to a single DuckDB file
-  `genesysmod_db.duckdb` in the result directory — independent of the CSV
-  switches (`switch_processed_results` gates only the CSV files). Tables are keyed by
-  a `Scenario` column = `extr_str_results`: re-running a scenario first purges its rows
-  from every table (so runs writing fewer tables leave no stale rows), a new scenario
-  name appends. Handles are released at the end of the run (`release_dbs`); writes
-  blocked by an external reader (Tableau, DBeaver) are queued for `retry_db_writes()`.\n
-- **`switch_endogenous_specifieddemandforecasting ::Int8`** If 1 (default),
-  SpecifiedAnnualDemand for years after the start year is overwritten using the base
-  year value compounded by SpecifiedDemandDevelopment (legacy behaviour, unchanged).
-  If 0, the per-year values read from `Par_SpecifiedAnnualDemand` are used directly,
-  so each year reflects the input data instead of being derived from year 1 — note
-  that datasets without per-year rows would then see zero demand in later years.\n
-- **`project_scenario ::String`** Optional project-specific scenario overlay, loaded after
-  the region scenario data from `src/projects/genesysmod_scenariodata_<project_scenario>.jl`.
-  Default `"none"` (no overlay). Requesting an overlay that does not exist aborts the run.\n
-- **`historic_capacity_lock_year ::Int16`** Year in which new PowerSupply capacity is limited to
-  what the data asks for (historically installed capacity). In that year a PowerSupply
-  technology gets no new capacity in a region unless the data sets a minimum for it there
-  (`AnnualMinNewCapacity`, `TotalAnnualMinCapacity`, or a `GroupTotalAnnualMinCapacity` of a
-  subset holding it) or exempts it (`CapacityLockExemption`). Set as an upper bound on
-  `NewCapacity`. Default 0 = off; the Europe runs use 2025.\n
+- `StartYear`: the keyword `year`, the first model year;
+- `resultdir`: a `Ref{String}`, read with `switch.resultdir[]`;
+- `switch_dispatch`: `NoDispatch()` in an investment run, the dispatch type in a dispatch run;
+- `elmod_nthhour`, `elmod_daystep`, `elmod_hourstep`: the time step used, whichever of these
+  keywords gave it.
 """
 struct Switch <: InputClass
     StartYear :: Int16

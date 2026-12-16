@@ -63,6 +63,16 @@ Release Notes
     Julia applied them to the EnVis pathways only.
   - The classic dispatch now sees the same data as the investment run (the scenario file was never
     applied to it); the TwoNodes region "Rest" takes the base region's curtailment cost.
+- **Documentation.** New manual pages: "Switches" (every keyword of the run functions with its
+  default and effect, grouped by topic), "Input data" (getting the data, the layout of the
+  workbooks and the rules for reading them), "Results" (the files, tables and database of a run)
+  and "Developing GENeSYSMOD.jl" (tests, documentation, code layout, adding a parameter or a
+  switch). "Getting started" and "Example" are rewritten with runs on the test data of the
+  package, and the home page says what is documented here and what in the GENeSYS-MOD
+  documentation on Read the Docs. The docstrings of the run functions and of `Switch` point to the
+  Switches page instead of listing the fields with placeholders. A test checks that the Switches
+  page lists every keyword of `genesysmod`, `genesysmod_build_model` and `genesysmod_dispatch` with
+  its default. The documentation is built with Documenter 1, which stops on broken references.
 
 ## v4.5.0
 Compatible with GENeSYS_MOD.data v1.2.x and GENeSYS_MOD.gms v4.1.x (the Man0EUvRE 2.0

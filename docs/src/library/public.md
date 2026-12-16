@@ -1,23 +1,58 @@
 # [Public interface](@id sec_lib_public)
 
-## Index
+The functions and types exported by GENeSYSMOD.jl. The keywords of the run functions are
+described on the [Switches](@ref) page.
 
-```@index
-Pages = ["public.md"]
+```@docs
+GENeSYSMOD
 ```
 
-## Types
+## Running the model
 
-```@autodocs
-Modules = [GENeSYSMOD]
-Private = false
-Order = [:type]
+```@docs
+genesysmod
+genesysmod_build_model
+genesysmod_dispatch
+genesysmod_build_model_dispatch
 ```
 
-## Methods
+## Values of the switches
 
-```@autodocs
-Modules = [GENeSYSMOD]
-Private = false
-Order = [:function]
+### Infeasibility technologies (`switch_infeasibility_tech`)
+
+```@docs
+NoInfeasibilityTechs
+WithInfeasibilityTechs
+```
+
+### Dispatch types (`switch_dispatch`)
+
+```@docs
+OneNodeSimple
+TwoNodes
+OneNodeStorage
+PowerSectorDispatch
+```
+
+### Raw results (`switch_raw_results`)
+
+```@docs
+NoRawResult
+CSVResult
+TXTResult
+TXTandCSV
+```
+
+## Data
+
+```@docs
+fetch_data_release
+update_and_process_data
+```
+
+## Database
+
+```@docs
+release_dbs
+retry_db_writes
 ```
