@@ -1,0 +1,5 @@
+/* Code in table cells (long defaults, file names) may wrap, so that a long value does not make
+   the table wider than the page and push the description out of view. */
+.content table td code {
+    overflow-wrap: anywhere;
+}

@@ -1,6 +1,11 @@
 """
-Build the dispatch model. A previous run is necessary to allow to read in investment
-decisions. For information about the switches, refer to the datastructure documentation
+    genesysmod_build_model_dispatch(; DNLPsolver, switch_dispatch, year, kwargs...)
+
+Build the model of a dispatch run without solving it, with the capacities of the investment run
+named `extr_str_results` in `resultdir`. The keywords are those of [`genesysmod_dispatch`](@ref);
+see the [Dispatch runs](@ref) and [Switches](@ref) pages.
+
+Return the JuMP model and a `Dict` with the data of the run.
 """
 function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, solver=nothing, DNLPsolver, year=2018,
         model_region="minimal", data_base_region="DE", data_file="Data_Europe_openENTRANCE_technoFriendly_combined_v00_kl_21_03_2022_new",
@@ -146,10 +151,16 @@ function genesysmod_build_model_dispatch(;elmod_nthhour = 1, elmod_starthour=1, 
 end
 
 """
-Run the simple dispatch model. A previous run is necessary to allow to read in investment
-decisions. For information about the switches, refer to the datastructure documentation.
-With `switch_dispatch = PowerSectorDispatch()` the power sector dispatch of all regions is run
-instead (see `genesysmod_power_dispatch`); it only uses the data, result and solver keywords.
+    genesysmod_dispatch(; solver, DNLPsolver, switch_dispatch, year, kwargs...)
+
+Run a dispatch: the hourly operation of the system in the model year `year`, with the capacities
+of a previous investment run, read from its results in `resultdir` (the run named
+`extr_str_results`). `switch_dispatch` selects the model: `OneNodeSimple(region)`,
+`TwoNodes(region)` and `OneNodeStorage(region)` dispatch all sectors of one region,
+`PowerSectorDispatch()` the power sector of all regions, using only the data, result and solver
+keywords. See the [Dispatch runs](@ref) page, and the [Switches](@ref) page for the keywords.
+
+Return the solved JuMP model and a `Dict` with the data of the run.
 """
 function genesysmod_dispatch(;elmod_nthhour = 1, elmod_starthour = 1, solver, DNLPsolver, year=2018,
         model_region="minimal", data_base_region="DE", data_file="Data_Europe_openENTRANCE_technoFriendly_combined_v00_kl_21_03_2022_new",

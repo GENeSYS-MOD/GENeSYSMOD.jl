@@ -17,6 +17,12 @@ It reads scenario data from Excel, builds a large LP, solves it
 - **Entry point:** `genesysmod(; elmod_daystep, elmod_hourstep, solver,
   DNLPsolver, ...)` in `src/genesysmod_main.jl`. `genesysmod_build_model(...)`
   builds the model without solving.
+- **Docs:** `julia --project=docs docs/make.jl` (Documenter 1; fails on broken
+  `@ref`s and on docstrings no page includes). Every keyword of `genesysmod`,
+  `genesysmod_build_model` and `genesysmod_dispatch` is documented with its default
+  in `docs/src/manual/switches.md`; `test/test_docs.jl` parses the source and fails
+  when a keyword or default is missing or stale. Model content shared with GAMS
+  (parameters, equations) goes to GENeSYS_MOD.readthedocs, not here.
 - **Inputs:** `RegularParameters_*.xlsx` + `Timeseries_*.xlsx` in `inputdir`.
 
 ## Architecture (`src/`)

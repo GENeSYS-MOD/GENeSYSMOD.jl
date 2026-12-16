@@ -1,5 +1,12 @@
 """
-Build the model without running it. For information about the switches, refer to the datastructure documentation.
+    genesysmod_build_model(; DNLPsolver, elmod_daystep, elmod_hourstep, kwargs...)
+
+Build the model of a run without solving it: read the input data, reduce the time series and add
+the variables and constraints. The keywords are those of [`genesysmod`](@ref) except the solver
+options, and `solver` is not needed; see the [Switches](@ref) page.
+
+Return the JuMP model, without optimizer, and a `Dict` with the `"Sets"`, `"Params"`, `"Switch"`,
+`"Vars"`, `"Maps"`, `"Settings"` and `"ConsideredDuals"` of the run.
 """
 function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, DNLPsolver, year=2018,
     model_region="minimal", data_base_region="DE",
@@ -179,8 +186,28 @@ function genesysmod_build_model(;elmod_daystep, elmod_hourstep, solver=nothing, 
 end
 
 """
-Run the whole model. It runs the whole process from input data reading to
-result processing. For information about the switches, refer to the datastructure documentation.
+    genesysmod(; solver, DNLPsolver, elmod_daystep, elmod_hourstep, kwargs...)
+
+Run GENeSYS-MOD: read the input data, reduce the time series, build the model, solve it and write
+the results to `resultdir`.
+
+The keyword arguments define the run: the input files, the time resolution, the solvers and the
+options of the model. They are described with their defaults on the [Switches](@ref) page;
+`solver`, `DNLPsolver`, `elmod_daystep` and `elmod_hourstep` are required.
+
+Return the solved JuMP model and a `Dict` with the `"Sets"`, `"Params"` and `"Switch"` of the run.
+With `switch_test_data_load = 1`, return after writing the input data to the database, without
+solving.
+
+# Example
+
+```julia
+using GENeSYSMOD, HiGHS, Ipopt
+model, data = genesysmod(; solver = HiGHS.Optimizer, DNLPsolver = Ipopt.Optimizer,
+    elmod_daystep = 5, elmod_hourstep = 2, inputdir = "Inputdata", resultdir = "Results",
+    data_file = "RegularParameters_Europe_EnVis_Green",
+    hourly_data_file = "Timeseries_Europe_EnVis_Green")
+```
 """
 function genesysmod(;elmod_daystep, elmod_hourstep, solver, DNLPsolver, year=2018,
     model_region="minimal", data_base_region="DE",

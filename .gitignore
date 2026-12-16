@@ -8,3 +8,5 @@ test/TestData/Inputs/*.xlsx
 *.csv
 *.log
 *.mps
+# release notes page, copied from NEWS.md by docs/make.jl
+docs/src/manual/NEWS.md

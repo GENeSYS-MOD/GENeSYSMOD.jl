@@ -3,5 +3,5 @@ Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 GENeSYSMOD = "9f3a37f9-d498-4265-a124-3ae3e9ff3acf"
 
 [compat]
-Documenter = "0.27.25"
-GENeSYSMOD = "4.0.0"
+Documenter = "1"
+GENeSYSMOD = "4"

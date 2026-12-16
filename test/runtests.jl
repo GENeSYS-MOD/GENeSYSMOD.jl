@@ -25,6 +25,9 @@ macro track(name, expr)
 end
 
 @testset verbose=true "GENeSYS-MOD" begin
+    @testset "Documentation" begin
+        include("test_docs.jl")
+    end
     @testset "Investment Run" begin
         @track "Investment Run" include("test.jl")
     end
