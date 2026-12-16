@@ -778,8 +778,9 @@ folders, as well as the inclusion or not of various features.
 - **`DNLPsolver`** Solver used for the time reduction algorithm. The recommended solver
 is Ipopt as it is open but other commercial solvers with a julia integration can be used.\n
 - **`model_region ::String`** Name of the modelled region. It will be used in naming files.\n
-- **`data_base_region ::String`** Default region of the model. The missing data will be copied
-from the default region.\n
+- **`data_base_region ::String`** Reference region. Input data are used as they are read
+(regions are filled by the data pipeline); only the power sector dispatch takes the emission
+factors, storage efficiencies and CO2 price of this region for every region.\n
 - **`data_file ::String`** Path to the main input data file.\n
 - **`hourly_data_file ::String`** Path to the input data file containing the timeseries.\n
 - **`threads ::Int16`** Number of threads to use for solving the model. Default is 4. To

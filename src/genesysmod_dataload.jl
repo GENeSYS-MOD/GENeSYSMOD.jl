@@ -22,9 +22,12 @@ function genesysmod_dataload(Switch; dispatch_week=nothing)
 
     Tags = read_tags(in_data, Sets, Switch, Switch.switch_infeasibility_tech, Switch.switch_dispatch)
 
-    # Step 2: Read parameters from regional file  -> now includes World values
+    # Step 2: read the parameters, used as they are in the data (the data pipeline fills the regions)
 
     Params, emp_Sets = read_params(in_data, copy(Sets), Switch, Tags) # copy sets to avoid problems when removing from the sets used to indexed the DAA
+
+    # TwoNodes: the aggregated region "Rest" has no rows in the data (see fill_rest_region!)
+    fill_rest_region!(Params, Switch.data_base_region, Switch.switch_dispatch)
 
     # delete world region from region set
     remove_dummy_regions!(𝓡, Switch.switch_dispatch)
@@ -105,6 +108,53 @@ function genesysmod_dataload(Switch; dispatch_week=nothing)
     update_inftechs_params!(Params, Sets, Switch.switch_infeasibility_tech, Switch.switch_dispatch)
 
     return Sets, Params, emp_Sets
+end
+
+"""
+    fill_rest_region!(Params, base_region, s_dispatch)
+
+For the `TwoNodes` dispatch only: give the aggregated region "Rest", which has no rows in the
+input data, the technology data of `base_region` (where that value is unset, the `World` value):
+availability, activity and emission ratios, costs, reserve-margin data, the regional emission
+limit and storage costs. `EmissionsPenalty` is the base region's, `MinStorageCharge` the World's.
+This reproduces what "Rest" received when every region inherited these values at read time.
+Other dispatch types and investment runs have no such region.
+"""
+fill_rest_region!(Params, base_region, s_dispatch) = nothing
+
+function fill_rest_region!(Params, base_region, ::TwoNodes)
+    for p ∈ (:AvailabilityFactor, :InputActivityRatio, :OutputActivityRatio, :CapitalCost, :FixedCost,
+             :VariableCost, :EmissionActivityRatio, :EmissionsPenaltyTagTechnology, :ReserveMargin,
+             :ReserveMarginTagFuel, :ReserveMarginTagTechnology, :RegionalAnnualEmissionLimit)
+        _fill_region!(getfield(Params, p), "Rest", base_region, 0.0)
+    end
+    _fill_region!(Params.CapitalCostStorage, "Rest", base_region, 0.01)   # 0.01: its default
+    _copy_region!(Params.EmissionsPenalty, "Rest", base_region)
+    _copy_region!(Params.MinStorageCharge, "Rest", "World")
+    return nothing
+end
+
+# entries of region r equal to `unset` take the value of region `from`, or else of World
+function _fill_region!(A, r, from, unset)
+    regions = collect(axes(A, 1))
+    ir, ib, iw = (findfirst(==(x), regions) for x ∈ (r, from, "World"))
+    ir === nothing && return A
+    rest = ntuple(_ -> Colon(), ndims(A.data) - 1)
+    base = ib === nothing ? fill(unset, size(A.data)[2:end]) : A.data[ib, rest...]
+    world = iw === nothing ? fill(unset, size(A.data)[2:end]) : A.data[iw, rest...]
+    s = @view A.data[ir, rest...]
+    s .= ifelse.(s .== unset, ifelse.(base .!= unset, base, ifelse.(world .!= unset, world, unset)), s)
+    return A
+end
+
+# region r takes all values of region `from`
+function _copy_region!(A, r, from)
+    regions = collect(axes(A, 1))
+    ir, ib = findfirst(==(r), regions), findfirst(==(from), regions)
+    (ir === nothing || ib === nothing) && return A
+    rest = ntuple(_ -> Colon(), ndims(A.data) - 1)
+    A.data[ir, rest...] = A.data[ib, rest...]
+    return A
 end
 
 function remove_dummy_regions!(regions, s_dispatch)
@@ -341,7 +391,6 @@ function update_inftechs_params!(Params, Sets, s_infeas::WithInfeasibilityTechs,
 end
 
 function read_params(in_data, Sets, Switch, Tags)
-    dbr = Switch.data_base_region
 
     𝓡 = Sets.Region_full
     𝓕 = Sets.Fuel
@@ -354,27 +403,26 @@ function read_params(in_data, Sets, Switch, Tags)
     𝓜𝓽 = Sets.ModalType
     𝓢𝓮 = Sets.Sector
 
-    AvailabilityFactor = create_daa(in_data, "Par_AvailabilityFactor", 𝓡, 𝓣, 𝓨; inherit_base_world=true, base_region=dbr)
-    InputActivityRatio = create_daa(in_data, "Par_InputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨; inherit_base_world=true, base_region=dbr)
-    OutputActivityRatio = create_daa(in_data, "Par_OutputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨; inherit_base_world=true, base_region=dbr)
+    AvailabilityFactor = create_daa(in_data, "Par_AvailabilityFactor", 𝓡, 𝓣, 𝓨)
+    InputActivityRatio = create_daa(in_data, "Par_InputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨)
+    OutputActivityRatio = create_daa(in_data, "Par_OutputActivityRatio", 𝓡, 𝓣, 𝓕, 𝓜, 𝓨)
 
-    CapitalCost = create_daa(in_data, "Par_CapitalCost", 𝓡, 𝓣, 𝓨; inherit_base_world=true, base_region=dbr)
-    FixedCost = create_daa(in_data, "Par_FixedCost", 𝓡, 𝓣, 𝓨; inherit_base_world=true, base_region=dbr)
-    VariableCost = create_daa(in_data, "Par_VariableCost", 𝓡, 𝓣, 𝓜, 𝓨; inherit_base_world=true, base_region=dbr)
+    CapitalCost = create_daa(in_data, "Par_CapitalCost", 𝓡, 𝓣, 𝓨)
+    FixedCost = create_daa(in_data, "Par_FixedCost", 𝓡, 𝓣, 𝓨)
+    VariableCost = create_daa(in_data, "Par_VariableCost", 𝓡, 𝓣, 𝓜, 𝓨)
 
-    EmissionActivityRatio = create_daa(in_data, "Par_EmissionActivityRatio", 𝓡, 𝓣, 𝓜, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
-    EmissionsPenalty = create_daa(in_data, "Par_EmissionsPenalty", 𝓡, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
-    EmissionsPenaltyTagTechnology = create_daa(in_data, "Par_EmissionPenaltyTagTech", 𝓡, 𝓣, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
+    EmissionActivityRatio = create_daa(in_data, "Par_EmissionActivityRatio", 𝓡, 𝓣, 𝓜, 𝓔, 𝓨)
+    EmissionsPenalty = create_daa(in_data, "Par_EmissionsPenalty", 𝓡, 𝓔, 𝓨)
+    EmissionsPenaltyTagTechnology = create_daa(in_data, "Par_EmissionPenaltyTagTech", 𝓡, 𝓣, 𝓔, 𝓨)
 
-    ReserveMargin = create_daa(in_data,"Par_ReserveMargin", 𝓡, 𝓨; inherit_base_world=true, base_region=dbr)
-    ReserveMarginTagFuel = create_daa(in_data, "Par_ReserveMarginTagFuel", 𝓡, 𝓕, 𝓨; inherit_base_world=true, base_region=dbr)
-    ReserveMarginTagTechnology = create_daa(in_data, "Par_ReserveMarginTagTechnology", 𝓡, 𝓣, 𝓨;inherit_base_world=true, base_region=dbr)
+    ReserveMargin = create_daa(in_data,"Par_ReserveMargin", 𝓡, 𝓨)
+    ReserveMarginTagFuel = create_daa(in_data, "Par_ReserveMarginTagFuel", 𝓡, 𝓕, 𝓨)
+    ReserveMarginTagTechnology = create_daa(in_data, "Par_ReserveMarginTagTechnology", 𝓡, 𝓣, 𝓨)
 
 
-    CapitalCostStorage = create_daa_init(in_data, "Par_CapitalCostStorage", 0.01, 𝓡, 𝓢, 𝓨;inherit_base_world=true, base_region=dbr)
-    MinStorageCharge = create_daa(in_data, "Par_MinStorageCharge", 𝓡, 𝓢, 𝓨; copy_world=true, base_region=dbr)
+    CapitalCostStorage = create_daa_init(in_data, "Par_CapitalCostStorage", 0.01, 𝓡, 𝓢, 𝓨)
+    MinStorageCharge = create_daa(in_data, "Par_MinStorageCharge", 𝓡, 𝓢, 𝓨)
 
-    #CapacityFactor = create_daa(in_data, "Par_CapacityFactor",dbr, 𝓡, 𝓣, 𝓛, 𝓨)
     CapacityFactor = DenseArray(ones(length.([𝓡, 𝓣, 𝓛, 𝓨])...), 𝓡, 𝓣, 𝓛, 𝓨) #If this syntax works, apply it to other places
 
     CapacityToActivityUnit = create_daa(in_data, "Par_CapacityToActivityUnit", 𝓣)
@@ -386,7 +434,7 @@ function read_params(in_data, Sets, Switch, Tags)
     AnnualExogenousEmission = create_daa(in_data,"Par_AnnualExogenousEmission", 𝓡, 𝓔, 𝓨)
     AnnualSectoralEmissionLimit = create_daa(in_data, "Par_AnnualSectoralEmissionLimit", 𝓔, 𝓢𝓮, 𝓨)
     EmissionContentPerFuel = create_daa(in_data, "Par_EmissionContentPerFuel", 𝓕, 𝓔)
-    RegionalAnnualEmissionLimit = create_daa(in_data,"Par_RegionalAnnualEmissionLimit", 𝓡, 𝓔, 𝓨; inherit_base_world=true, base_region=dbr)
+    RegionalAnnualEmissionLimit = create_daa(in_data,"Par_RegionalAnnualEmissionLimit", 𝓡, 𝓔, 𝓨)
 
     GrowthRateTradeCapacity = create_daa(in_data, "Par_GrowthRateTradeCapacity", 𝓡, 𝓡, 𝓕, 𝓨)
     TradeCapacity = create_daa(in_data,"Par_TradeCapacity", 𝓡, 𝓡, 𝓕, 𝓨)
@@ -602,7 +650,6 @@ function get_aggregate_params(Params_Full, Sets, Sets_full)
     EmissionsPenalty = Params_Full.EmissionsPenalty[𝓡,:,𝓨]
     EmissionsPenaltyTagTechnology = Params_Full.EmissionsPenaltyTagTechnology[𝓡,:,:,𝓨]
 
-    #CapacityFactor = create_daa(in_data, "Par_CapacityFactor",dbr, 𝓡, 𝓣, 𝓛, 𝓨)
 
     ReserveMargin = Params_Full.ReserveMargin[𝓡,𝓨]
     ReserveMarginTagFuel = Params_Full.ReserveMarginTagFuel[𝓡,:,𝓨]

@@ -195,13 +195,13 @@ function power_dispatch_parameters(s_dispatch::PowerSectorDispatch; year, model_
     # ####### Input data and investment results #############
     #
 
-    InputActivityRatio = create_daa(in_data, "Par_InputActivityRatio", 𝓡_full, 𝓣, 𝓕, 𝓜, [y]; inherit_base_world=true, base_region=dbr)
-    OutputActivityRatio = create_daa(in_data, "Par_OutputActivityRatio", 𝓡_full, 𝓣, 𝓕, 𝓜, [y]; inherit_base_world=true, base_region=dbr)
-    EmissionActivityRatio = create_daa(in_data, "Par_EmissionActivityRatio", 𝓡_full, 𝓣, 𝓜, 𝓔, [y]; inherit_base_world=true, base_region=dbr)
+    InputActivityRatio = create_daa(in_data, "Par_InputActivityRatio", 𝓡_full, 𝓣, 𝓕, 𝓜, [y])
+    OutputActivityRatio = create_daa(in_data, "Par_OutputActivityRatio", 𝓡_full, 𝓣, 𝓕, 𝓜, [y])
+    EmissionActivityRatio = create_daa(in_data, "Par_EmissionActivityRatio", 𝓡_full, 𝓣, 𝓜, 𝓔, [y])
     EmissionContentPerFuel = create_daa(in_data, "Par_EmissionContentPerFuel", 𝓕, 𝓔)
     TagTechnologyToSector = create_daa(in_data, "Par_TagTechnologyToSector", Sets.Technology, 𝓢𝓮)
     co2_price = something(s_dispatch.co2_price,
-        create_daa(in_data, "Par_EmissionsPenalty", 𝓡_full, 𝓔, [y]; inherit_base_world=true, base_region=dbr)[dbr, "CO2", y])
+        create_daa(in_data, "Par_EmissionsPenalty", 𝓡_full, 𝓔, [y])[dbr, "CO2", y])
 
     AvailabilityFactor = create_daa(read_investment_result(run, "AvailabilityFactor";
         db_table="AvailabilityFactor", txt=false), "", 𝓡, 𝓣, [y])
